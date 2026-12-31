@@ -1,10 +1,10 @@
 /* Anfield POS demo — Service Worker */
-const CACHE = 'anfield-pos-app-v3';
+const CACHE = 'anfield-pos-app-v4';
 const PRECACHE = [
   "./",
   "./index.html",
-  "./app.css",
-  "./app.js",
+  "./app.css?v=4",
+  "./app.js?v=4",
   "./products.js",
   "./manifest.webmanifest",
   "./fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2",
