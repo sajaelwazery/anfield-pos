@@ -2333,7 +2333,7 @@
       default: html = viewDashboard();
     }
     view.innerHTML = html;
-    document.body.setAttribute('data-route', state.route);
+    document.body.setAttribute('data-active-route', state.route);
     updateNav();
     if (state.route === 'pos') { renderPosGrid(); syncCart(); }
     if (state.route === 'inventory') renderInventoryTable();
@@ -2724,7 +2724,7 @@
       if (t) { handleAction(t); return; }
       if (auth.phase === 'welcome' && e.target && e.target.classList && e.target.classList.contains('welcome-overlay')) { dismissWelcome(); return; }
       var r = e.target.closest ? e.target.closest('[data-route]') : null;
-      if (r) { go(r.getAttribute('data-route')); return; }
+      if (r && r !== document.body) { go(r.getAttribute('data-route')); return; }
       if (e.target && e.target.getAttribute && e.target.getAttribute('data-modal-backdrop')) closeModal();
       if (!(e.target.closest && e.target.closest('#userMenuWrap'))) closeUserMenu();
       var link = e.target.closest ? e.target.closest('a[href^="#"]') : null;

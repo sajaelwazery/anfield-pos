@@ -1,5 +1,5 @@
 /* Anfield POS demo — Service Worker */
-const CACHE = 'anfield-pos-app-v2';
+const CACHE = 'anfield-pos-app-v3';
 const PRECACHE = [
   "./",
   "./index.html",
