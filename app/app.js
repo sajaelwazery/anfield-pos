@@ -3,8 +3,11 @@
   'use strict';
 
   var STORAGE_KEY = 'anfield-pos-demo-v1';
+  var SESSION_KEY = 'anfield-pos-demo-session-v1';
   var APP_VERSION = '1.0.0';
   var PRODUCT_IMAGES = './products/';
+  var SHIFT_OPENING_PRESETS = [0, 50, 100, 200, 500, 1000];
+  var DEFAULT_WELCOME_DURATION = 6;
 
   // ---------------------------------------------------------------- icons
   var ICONS = {
@@ -40,7 +43,23 @@
     money: '<path d="M6 3h12M6 21h12M8 3c0 5 8 5 8 9s-8 5-8 9M16 3c0 5-8 5-8 9s8 5 8 9"/>',
     trend: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>'
+    archive: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>',
+    lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+    backspace: '<path d="M21 5H9l-6 7 6 7h12z"/><path d="m13 9 5 6m0-6-5 6"/>',
+    volume: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+    mute: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6m0-6-5 6"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+    barcode: '<path d="M4 5v14M8 5v14M11 5v14M14 5v14M17 5v14M20 5v14"/>',
+    wifi: '<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r=".8"/>',
+    wifioff: '<path d="M3 3l18 18M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.4M15 10.1a10 10 0 0 1 4 2.4"/><circle cx="12" cy="19" r=".8"/>',
+    store: '<path d="M3 9 5 4h14l2 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    spark: '<path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8M8.4 15.6l-2.8 2.8"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
   };
 
   function ic(name, cls) {
@@ -92,7 +111,7 @@
     });
   }
 
-  function buildInvoice(no, ts, specs, payMethod, customer, discountType, discountValue, cashReceived, products) {
+  function buildInvoice(no, ts, specs, payMethod, customer, discountType, discountValue, cashReceived, products, meta) {
     var items = specs.map(function (sp) {
       var p = products[sp[0]];
       return { id: p.id, name: p.name, sku: p.sku, unit: p.unit, img: p.img || '', price: p.price, cost: p.cost, qty: sp[1] };
@@ -105,14 +124,79 @@
     var total = round2(subtotal - discount);
     var cost = round2(items.reduce(function (s, it) { return s + it.cost * it.qty; }, 0));
     var cash = payMethod === 'cash' ? round2(cashReceived) : total;
-    return {
+    var inv = {
       id: 'inv-seed-' + no, number: 'INV-' + String(no).padStart(6, '0'), createdAt: ts,
       items: items, subtotal: subtotal, discount: discount, discountType: discountType || 'amount', discountValue: Number(discountValue) || 0,
       total: total, cost: cost, profit: round2(total - cost),
       payMethod: payMethod, cashReceived: cash, change: payMethod === 'cash' ? round2(cash - total) : 0,
       customerId: customer ? customer.id : '', customerName: customer ? customer.name : '',
-      notes: '', status: 'completed', cancelledAt: null
+      notes: '', status: 'completed', cancelledAt: null,
+      shiftId: (meta && meta.shiftId) || '', cashierId: (meta && meta.cashierId) || '', cashierName: (meta && meta.cashierName) || ''
     };
+    return inv;
+  }
+
+  function defaultUsers() {
+    return [
+      { id: 'usr-ahmed', name: 'أحمد', role: 'cashier', pin: '1234' },
+      { id: 'usr-mona', name: 'منى', role: 'cashier', pin: '2222' },
+      { id: 'usr-khaled', name: 'خالد', role: 'storekeeper', pin: '3333' },
+      { id: 'usr-manager', name: 'المدير', role: 'manager', pin: '0000' }
+    ];
+  }
+  function roleLabel(role) {
+    return role === 'manager' ? 'المدير' : role === 'storekeeper' ? 'أمين مخزن' : 'كاشير';
+  }
+  function defaultSettings() {
+    return {
+      storeName: 'متجر أنفيلد', storeSub: 'فرع التجربة التفاعلية', currency: 'ج.م', theme: 'dark', direction: 'rtl', voice: true, nextInvoiceNo: 1331,
+      appName: 'Anfield POS', phone: '', address: '', taxNumber: '', businessTemplate: 'retail',
+      taxEnabled: false, taxRate: 14, printerReady: true, printerWidth: 80, welcomeDurationSec: DEFAULT_WELCOME_DURATION,
+      autoSpeak: true, welcomeVoice: false, lastBackupAt: null
+    };
+  }
+
+  var BUSINESS_TEMPLATES = [
+    { value: 'retail', label: 'تجزئة ومتجر عام', icon: '🛍️', desc: 'متجر عام يبيع منتجات متنوعة للعملاء الأفراد.' },
+    { value: 'grocery', label: 'سوبر ماركت وبقالة', icon: '🛒', desc: 'مواد غذائية ومنزلية بتواريخ صلاحية ووحدات وزن.' },
+    { value: 'restaurant', label: 'مطعم وكافيه', icon: '🍽️', desc: 'قوائم طعام ومشروبات مع إضافات وأقسام.' },
+    { value: 'cafe', label: 'كافيه ومشروبات', icon: '☕', desc: 'مشروبات ساخنة وباردة بأحجام وإضافات.' },
+    { value: 'pharmacy', label: 'صيدلية', icon: '💊', desc: 'أدوية ومستحضرات طبية بدفعات وصلاحية.' },
+    { value: 'fashion', label: 'ملابس وأزياء', icon: '👕', desc: 'ملابس وأحذية وإكسسوارات بمقاسات وألوان.' },
+    { value: 'electronics', label: 'إلكترونيات وموبايلات', icon: '📱', desc: 'أجهزة وإكسسوارات بأرقام تسلسلية وضمان.' },
+    { value: 'library', label: 'مكتبة وقرطاسية', icon: '📚', desc: 'كتب وقرطاسية ومستلزمات مكتبية.' },
+    { value: 'beauty', label: 'تجميل وعناية', icon: '💄', desc: 'مستحضرات تجميل وعناية بالبشرة والشعر.' },
+    { value: 'perfume', label: 'عطور', icon: '🌸', desc: 'عطور شرقية وغربية بأحجام وتركيزات.' },
+    { value: 'services', label: 'خدمات', icon: '🧾', desc: 'خدمات واشتراكات وأعمال غير مخزنية.' }
+  ];
+
+  var ROLE_PERMS = {
+    manager: ['pos', 'dashboard', 'invoices', 'inventory', 'customers', 'reports', 'settings'],
+    cashier: ['pos', 'dashboard', 'invoices', 'inventory', 'customers'],
+    storekeeper: ['dashboard', 'invoices', 'inventory']
+  };
+  function canAccess(route) {
+    var role = auth.user ? auth.user.role : 'manager';
+    var list = ROLE_PERMS[role] || ROLE_PERMS.cashier;
+    return list.indexOf(route) >= 0;
+  }
+  function allowedRoutes() {
+    var role = auth.user ? auth.user.role : 'manager';
+    return (ROLE_PERMS[role] || ROLE_PERMS.cashier).slice();
+  }
+  function defaultRouteForRole(role) {
+    if (role === 'storekeeper') return 'inventory';
+    return 'pos';
+  }
+  function greetingForHour(h) {
+    if (h >= 5 && h < 12) return 'صباح الخير';
+    if (h >= 12 && h < 17) return 'طاب يومك';
+    return 'مساء الخير';
+  }
+  function welcomeMessageFor(userName, storeName, h) {
+    if (h >= 5 && h < 12) return 'صباح الخير ' + userName + '، أهلاً بك في ' + storeName + '. نتمنى لك يوماً مليئاً بالنجاح والإنجاز.';
+    if (h >= 12 && h < 17) return 'أهلاً بك مجدداً ' + userName + ' في ' + storeName + '، نتمنى لك تجربة عمل سلسة ومميزة.';
+    return 'مساء الخير ' + userName + '، أهلاً بك في ' + storeName + '. نتمنى لك وردية عمل ناجحة.';
   }
 
   function createSeed() {
@@ -148,13 +232,54 @@
       cu.points += Math.floor(inv.total / 10);
       if (inv.payMethod === 'credit') cu.balance = round2(cu.balance + inv.total);
     });
+    var closedShift = {
+      id: 'shf-seed-closed', number: 'SHF-00015', openedAt: ds - 86400000 + 9 * 3600000, openedBy: 'usr-manager', openedByName: 'المدير',
+      openingCash: 500, status: 'closed', closedAt: ds - 86400000 + 23 * 3600000, closedBy: 'usr-manager', closedByName: 'المدير',
+      expectedCash: 2240, closingCash: 2240, notes: 'وردية الأمس — مغلقة بنجاح'
+    };
     return {
-      version: 1,
-      settings: { storeName: 'متجر أنفيلد', storeSub: 'فرع التجربة التفاعلية', currency: 'ج.م', theme: 'dark', direction: 'rtl', voice: true, nextInvoiceNo: 1331 },
+      version: 2,
+      settings: defaultSettings(),
       products: products,
       customers: customers,
-      invoices: invoices
+      invoices: invoices,
+      users: defaultUsers(),
+      shifts: [closedShift],
+      parked: [],
+      onboarding: { completed: false, businessTemplate: 'retail', completedAt: null }
     };
+  }
+
+  /** Normalizes older saved demo data (pre-shift/pre-users) so it works with the desktop-like flow. */
+  function upgradeData(d) {
+    var def = defaultSettings();
+    Object.keys(def).forEach(function (k) { if (d.settings[k] === undefined || d.settings[k] === null) d.settings[k] = def[k]; });
+    if (!d.settings.nextInvoiceNo || d.settings.nextInvoiceNo < 1) d.settings.nextInvoiceNo = 1331;
+    if (!Array.isArray(d.users) || !d.users.length) d.users = defaultUsers();
+    d.users.forEach(function (u) { if (!u.pin) u.pin = '0000'; if (!u.role) u.role = 'cashier'; });
+    if (!Array.isArray(d.shifts)) d.shifts = [];
+    if (!Array.isArray(d.parked)) d.parked = [];
+    if (!d.onboarding || typeof d.onboarding !== 'object') {
+      d.onboarding = { completed: true, businessTemplate: 'retail', completedAt: Date.now() };
+    }
+    if (!d.shifts.length) {
+      var now = Date.now(), ds = startOfDay(now);
+      var mgr = d.users.filter(function (u) { return u.role === 'manager'; })[0] || d.users[0];
+      var seeded = {
+        id: 'shf-seed-open', number: 'SHF-00016', openedAt: Math.max(ds, now - 2 * 3600000), openedBy: mgr.id, openedByName: mgr.name,
+        openingCash: 500, status: 'open', closedAt: null, closedBy: '', closedByName: '', expectedCash: null, closingCash: null, notes: ''
+      };
+      d.shifts.push(seeded);
+      d.invoices.forEach(function (inv) {
+        if (!inv.shiftId && inv.createdAt >= ds) { inv.shiftId = seeded.id; inv.cashierId = mgr.id; inv.cashierName = mgr.name; }
+      });
+    }
+    d.invoices.forEach(function (inv) {
+      if (inv.cashierName === undefined) inv.cashierName = '';
+      if (!inv.shiftId) inv.shiftId = '';
+    });
+    d.version = 2;
+    return d;
   }
 
   function loadData() {
@@ -163,13 +288,28 @@
       if (!raw) return createSeed();
       var d = JSON.parse(raw);
       if (!d || !Array.isArray(d.products) || !Array.isArray(d.invoices) || !Array.isArray(d.customers) || !d.settings) return createSeed();
-      var def = { storeName: 'متجر أنفيلد', storeSub: 'فرع التجربة التفاعلية', currency: 'ج.م', theme: 'dark', direction: 'rtl', voice: true, nextInvoiceNo: 1001 };
-      Object.keys(def).forEach(function (k) { if (d.settings[k] === undefined) d.settings[k] = def[k]; });
-      if (!d.settings.nextInvoiceNo || d.settings.nextInvoiceNo < 1) d.settings.nextInvoiceNo = 1001;
-      return d;
+      return upgradeData(d);
     } catch (e) {
       return createSeed();
     }
+  }
+
+  function readSessionMeta() {
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return null;
+      var m = JSON.parse(raw);
+      return m && typeof m === 'object' ? m : null;
+    } catch (e) { return null; }
+  }
+  function writeSessionMeta(meta) {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(meta)); } catch (e) {}
+  }
+  function readTabUser() {
+    try { return sessionStorage.getItem(SESSION_KEY + ':user') || ''; } catch (e) { return ''; }
+  }
+  function writeTabUser(id) {
+    try { if (id) sessionStorage.setItem(SESSION_KEY + ':user', id); else sessionStorage.removeItem(SESSION_KEY + ':user'); } catch (e) {}
   }
 
   var saveFailed = false;
@@ -195,18 +335,25 @@
     reportRange: '7d',
     cart: { items: [], customerId: '', discountType: 'percent', discountValue: '', payMethod: 'cash', cashReceived: '', notes: '' },
     deferredPrompt: null,
-    isStandalone: false
+    isStandalone: false,
+    targetRoute: ''
   };
 
-  var ROUTES = ['dashboard', 'pos', 'inventory', 'invoices', 'customers', 'reports', 'settings'];
+  // Desktop-like session flow: splash -> setup (first run) -> login -> welcome -> app shell.
+  var auth = {
+    phase: 'boot', onboarded: true, user: null, login: null, setup: null, welcome: null,
+    splashTimer: null, welcomeTimer: null, welcomeTick: null, speechSeq: 0
+  };
+
+  var ROUTES = ['pos', 'dashboard', 'invoices', 'inventory', 'customers', 'reports', 'settings'];
   var PAGE_META = {
-    dashboard: { title: 'لوحة التحكم', eyebrow: 'نظرة عامة' },
-    pos: { title: 'نقطة البيع', eyebrow: 'البيع السريع' },
-    inventory: { title: 'المخزون', eyebrow: 'إدارة الأصناف' },
-    invoices: { title: 'الفواتير', eyebrow: 'سجل المبيعات' },
-    customers: { title: 'العملاء', eyebrow: 'الحسابات والولاء' },
-    reports: { title: 'التقارير', eyebrow: 'التحليلات' },
-    settings: { title: 'الإعدادات', eyebrow: 'التخصيص والبيانات' }
+    pos: { title: 'شاشة البيع', eyebrow: 'المبيعات اليومية' },
+    dashboard: { title: 'لوحة التحكم الرئيسية', eyebrow: 'الرئيسية' },
+    invoices: { title: 'الفواتير والمرتجعات', eyebrow: 'المبيعات اليومية' },
+    inventory: { title: 'إدارة المخزون والأصناف', eyebrow: 'المخزون والمدفوعات' },
+    customers: { title: 'العملاء والموردون', eyebrow: 'المخزون والمدفوعات' },
+    reports: { title: 'التقارير', eyebrow: 'التحليل والإدارة' },
+    settings: { title: 'الإعدادات والبيانات والنسخ', eyebrow: 'التحليل والإدارة' }
   };
 
   // ---------------------------------------------------------------- toast / modal
@@ -218,6 +365,12 @@
     el.className = 'app-toast show' + (type ? ' ' + type : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.className = 'app-toast' + (type ? ' ' + type : ''); }, 2600);
+  }
+  function hideToast() {
+    var el = $('#toast');
+    if (!el) return;
+    clearTimeout(toastTimer);
+    el.className = 'app-toast' + (el.classList.contains('warn') ? ' warn' : el.classList.contains('ok') ? ' ok' : '');
   }
 
   function openModal(html) {
@@ -244,6 +397,692 @@
     var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="close-modal">إلغاء</button>' +
       '<button class="btn ' + (o.danger ? 'btn-danger' : 'btn-gold') + ' btn-sm" type="button" data-action="' + o.action + '"' + (o.id ? ' data-id="' + esc(o.id) + '"' : '') + '>' + esc(o.btn || 'تأكيد') + '</button>';
     openModal(modalShell({ title: o.title, subtitle: o.subtitle || '', cls: 'modal-sm', body: '<div class="modal-body"><p style="font-size:12.5px;line-height:1.9;color:var(--mu);margin:0">' + esc(o.text) + '</p></div>', foot: foot }));
+  }
+
+  // ---------------------------------------------------------------- session / shifts
+  function userById(id) {
+    var l = state.data.users || [];
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return null;
+  }
+  function activeShift() {
+    var l = state.data.shifts || [];
+    for (var i = 0; i < l.length; i++) if (l[i].status === 'open') return l[i];
+    return null;
+  }
+  function parseOpeningCash(raw) {
+    var s = String(raw === null || raw === undefined ? '' : raw).trim();
+    var map = { '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4', '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9', '٫': '.' };
+    var norm = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (map[ch]) norm += map[ch];
+      else if (ch === ',' || ch === '٬' || ch === ' ' || ch === '_') continue;
+      else norm += ch;
+    }
+    if (norm === '') return { ok: true, value: 0 };
+    var n = Number(norm);
+    if (!isFinite(n) || n < 0) return { ok: false, error: 'أدخل رصيداً افتتاحياً صحيحاً أكبر من أو يساوي صفر' };
+    return { ok: true, value: round2(n) };
+  }
+  function nextShiftNumber() {
+    var max = 0;
+    (state.data.shifts || []).forEach(function (s) {
+      var m = /(\d+)/.exec(s.number || '');
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    return 'SHF-' + String(max + 1).padStart(5, '0');
+  }
+  function openShift(openingCash, user) {
+    var u = user || auth.user || userById('usr-manager') || { id: 'usr-manager', name: 'المدير' };
+    var sh = {
+      id: uid('shf'), number: nextShiftNumber(), openedAt: Date.now(), openedBy: u.id, openedByName: u.name,
+      openingCash: round2(openingCash || 0), status: 'open', closedAt: null, closedBy: '', closedByName: '', expectedCash: null, closingCash: null, notes: ''
+    };
+    state.data.shifts.push(sh);
+    save();
+    return sh;
+  }
+  function shiftSummary(shift) {
+    var out = { salesTotal: 0, invoiceCount: 0, cashSales: 0, cardSales: 0, walletSales: 0, creditSales: 0, refundsTotal: 0, refundsCash: 0, refundCount: 0, openingCash: round2(shift.openingCash || 0), expectedCash: 0, items: 0 };
+    state.data.invoices.forEach(function (inv) {
+      if (inv.shiftId !== shift.id) return;
+      if (inv.status === 'completed') {
+        out.salesTotal += inv.total; out.invoiceCount++;
+        if (inv.payMethod === 'cash') out.cashSales += inv.total;
+        else if (inv.payMethod === 'card') out.cardSales += inv.total;
+        else if (inv.payMethod === 'wallet') out.walletSales += inv.total;
+        else if (inv.payMethod === 'credit') out.creditSales += inv.total;
+        (inv.items || []).forEach(function (it) { out.items += it.qty; });
+      } else if (inv.status === 'cancelled' && (inv.cancelledAt || 0) >= shift.openedAt) {
+        out.refundCount++; out.refundsTotal += inv.total;
+        if (inv.payMethod === 'cash') out.refundsCash += inv.total;
+      }
+    });
+    ['salesTotal', 'invoiceCount', 'cashSales', 'cardSales', 'walletSales', 'creditSales', 'refundsTotal', 'refundsCash', 'items'].forEach(function (k) { out[k] = round2(out[k]); });
+    out.expectedCash = round2(out.openingCash + out.cashSales - out.refundsCash);
+    return out;
+  }
+  function closeActiveShift(shift, actualCash, notes) {
+    var sum = shiftSummary(shift);
+    shift.status = 'closed';
+    shift.closedAt = Date.now();
+    shift.closedBy = auth.user ? auth.user.id : '';
+    shift.closedByName = auth.user ? auth.user.name : '';
+    shift.expectedCash = sum.expectedCash;
+    shift.closingCash = round2(actualCash);
+    shift.notes = (notes || '').trim();
+    save();
+    return sum;
+  }
+  function shiftMethodRows(sum) {
+    var rows = [['نقدي', sum.cashSales], ['بطاقة', sum.cardSales], ['محفظة إلكترونية', sum.walletSales], ['آجل', sum.creditSales]];
+    return rows.map(function (r) {
+      return '<div class="shift-kv"><span>' + r[0] + '</span><b class="num">' + fmtNum(r[1]) + ' ' + esc(cur()) + '</b></div>';
+    }).join('');
+  }
+  function presetsHTML(inputId) {
+    return SHIFT_OPENING_PRESETS.map(function (amt) {
+      return '<button class="preset-btn" type="button" data-action="shift-preset" data-amount="' + amt + '" data-target="' + inputId + '">' + amt + '</button>';
+    }).join('');
+  }
+  function openQuickShift() {
+    if (activeShift()) { openShiftManage(); return; }
+    var body = '<div class="modal-body shift-modal">' +
+      '<div class="shift-banner">' + ic('unlock') + '<div><b>ابدأ البيع فوراً</b><span>لا توجد وردية مفتوحة حالياً — أدخل الرصيد الافتتاحي للدرج ثم افتح الوردية.</span></div></div>' +
+      '<label class="shift-label" for="qoOpening">الرصيد الافتتاحي للدرج (' + esc(cur()) + ')</label>' +
+      '<input id="qoOpening" class="shift-input num" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="0" data-shift-preview="1" data-autofocus aria-label="الرصيد الافتتاحي للدرج">' +
+      '<div class="preset-row" role="group" aria-label="مبالغ افتتاحية سريعة">' + presetsHTML('qoOpening') + '</div>' +
+      '<div class="shift-kv"><span>المسؤول عن الوردية</span><b>' + esc(auth.user ? auth.user.name : 'المدير') + '</b></div>' +
+      '<div class="shift-kv"><span>النقد المتوقع في الدرج عند الفتح</span><b class="num" id="qoPreview">0.00 ' + esc(cur()) + '</b></div>' +
+      '<div class="form-error" id="qoError" role="alert"></div>' +
+      '</div>';
+    var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="close-modal">إلغاء</button>' +
+      '<button class="btn btn-gold btn-sm" type="button" data-action="qo-confirm">' + ic('unlock') + ' فتح الوردية</button>';
+    openModal(modalShell({ title: 'فتح وردية جديدة', subtitle: 'سيتم ربط جميع فواتير البيع بهذه الوردية', body: body, foot: foot, cls: 'modal-sm' }));
+  }
+  function quickOpenShift() {
+    var inp = $('#qoOpening');
+    var parsed = parseOpeningCash(inp ? inp.value : '');
+    var err = $('#qoError');
+    if (!parsed.ok) { if (err) { err.textContent = parsed.error; err.classList.add('show'); } if (inp) inp.focus(); return; }
+    var sh = openShift(parsed.value, auth.user);
+    closeModal();
+    refreshShiftUI();
+    toast('تم فتح الوردية ' + sh.number + ' برصيد افتتاحي ' + fmtNum(sh.openingCash) + ' ' + cur(), 'ok');
+  }
+  function shiftHistoryHTML(currentId) {
+    var closed = (state.data.shifts || []).filter(function (s) { return s.status === 'closed' && s.id !== currentId; })
+      .sort(function (a, b) { return (b.closedAt || 0) - (a.closedAt || 0); }).slice(0, 6);
+    if (!closed.length) return '<div class="shift-empty">لا توجد ورديات مغلقة سابقة بعد.</div>';
+    return closed.map(function (s) {
+      var diff = s.expectedCash !== null && s.expectedCash !== undefined ? round2((Number(s.closingCash) || 0) - (Number(s.expectedCash) || 0)) : null;
+      var diffTxt = diff === null ? '—' : (diff === 0 ? 'مطابق' : (diff > 0 ? 'زيادة ' + fmtNum(diff) : 'عجز ' + fmtNum(Math.abs(diff))));
+      return '<div class="shift-hist-row"><div><b>' + esc(s.number) + '</b><span>' + fmtDateTime(s.closedAt || s.openedAt) + ' · ' + esc(s.closedByName || s.openedByName || '') + '</span></div>' +
+        '<div class="shift-hist-nums"><span>متوقع <b class="num">' + fmtNum(s.expectedCash || 0) + '</b></span><span>مغلق <b class="num">' + fmtNum(s.closingCash || 0) + '</b></span><span class="' + (diff === 0 ? 'ok-tx' : 'warn-tx') + '">' + diffTxt + '</span></div></div>';
+    }).join('');
+  }
+  function openShiftManage() {
+    var sh = activeShift();
+    if (!sh) { openQuickShift(); return; }
+    var sum = shiftSummary(sh);
+    var body = '<div class="modal-body shift-modal">' +
+      '<div class="shift-banner ok">' + ic('unlock') + '<div><b>وردية مفتوحة — ' + esc(sh.number) + '</b><span>بدأت ' + fmtDateTime(sh.openedAt) + ' بواسطة ' + esc(sh.openedByName || '—') + '</span></div></div>' +
+      '<div class="shift-cols">' +
+      '<div class="shift-box"><h4>ملخص المبيعات</h4>' +
+      '<div class="shift-kv"><span>الرصيد الافتتاحي للدرج</span><b class="num">' + fmtNum(sum.openingCash) + ' ' + esc(cur()) + '</b></div>' +
+      '<div class="shift-kv"><span>إجمالي المبيعات</span><b class="num">' + fmtNum(sum.salesTotal) + ' ' + esc(cur()) + '</b></div>' +
+      '<div class="shift-kv"><span>عدد الفواتير</span><b class="num">' + fmtInt(sum.invoiceCount) + '</b></div>' +
+      shiftMethodRows(sum) +
+      '<div class="shift-kv"><span>مرتجعات نقدية</span><b class="num">' + fmtNum(sum.refundsCash) + ' ' + esc(cur()) + '</b></div>' +
+      '<div class="shift-kv total"><span>النقد المتوقع في الدرج</span><b class="num">' + fmtNum(sum.expectedCash) + ' ' + esc(cur()) + '</b></div>' +
+      '</div>' +
+      '<div class="shift-box"><h4>إغلاق الوردية</h4>' +
+      '<label class="shift-label" for="smActual">النقد الفعلي الموجود في الدرج (' + esc(cur()) + ')</label>' +
+      '<input id="smActual" class="shift-input num" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" value="' + fmtNum(sum.expectedCash).replace(/,/g, '') + '" aria-label="النقد الفعلي في الدرج">' +
+      '<button class="link-btn" type="button" data-action="sm-fill" data-amount="' + sum.expectedCash + '">مطابقة المبلغ المتوقع (' + fmtNum(sum.expectedCash) + ')</button>' +
+      '<label class="shift-label" for="smNotes">ملاحظات الوردية (اختياري)</label>' +
+      '<textarea id="smNotes" class="shift-input" rows="2" maxlength="200" placeholder="مثال: تم تسليم الدرج للوردية التالية"></textarea>' +
+      '<div class="form-error" id="smError" role="alert"></div>' +
+      '<button class="btn btn-danger btn-sm btn-block" type="button" data-action="sm-close-shift">' + ic('lock') + ' إغلاق الوردية</button>' +
+      '</div></div>' +
+      '<h4 class="shift-sub">سجل الورديات السابقة</h4>' +
+      '<div class="shift-hist">' + shiftHistoryHTML(sh.id) + '</div>' +
+      '</div>';
+    var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="close-modal">إغلاق</button>' +
+      '<button class="btn btn-gold btn-sm" type="button" data-action="shift-to-pos">' + ic('cart') + ' العودة لنقطة البيع</button>';
+    openModal(modalShell({ title: 'إدارة الوردية', subtitle: 'متابعة المبيعات والنقدية وإغلاق الوردية الحالية', body: body, foot: foot, cls: 'modal-md' }));
+  }
+  function requestCloseShift() {
+    var sh = activeShift();
+    if (!sh) { closeModal(); return; }
+    var inp = $('#smActual');
+    var parsed = parseOpeningCash(inp ? inp.value : '');
+    var err = $('#smError');
+    if (!parsed.ok) { if (err) { err.textContent = parsed.error; err.classList.add('show'); } if (inp) inp.focus(); return; }
+    var sum = shiftSummary(sh);
+    var diff = round2(parsed.value - sum.expectedCash);
+    var notes = ($('#smNotes') && $('#smNotes').value || '').trim();
+    state.pendingShiftClose = { shiftId: sh.id, actualCash: parsed.value, notes: notes };
+    var diffLine = diff === 0 ? 'النقد الفعلي مطابق للنقد المتوقع تماماً.' : (diff > 0 ? 'يوجد زيادة في الدرج بمقدار ' + fmtNum(diff) + ' ' + cur() + '.' : 'يوجد عجز في الدرج بمقدار ' + fmtNum(Math.abs(diff)) + ' ' + cur() + '.');
+    confirmModal({
+      title: 'إغلاق الوردية ' + sh.number + '؟',
+      text: 'النقد المتوقع: ' + fmtNum(sum.expectedCash) + ' ' + cur() + ' · النقد الفعلي: ' + fmtNum(parsed.value) + ' ' + cur() + '. ' + diffLine + ' بعد الإغلاق لن تتمكن من البيع حتى فتح وردية جديدة.',
+      action: 'sm-close-confirm', btn: 'نعم، إغلاق الوردية', danger: true
+    });
+  }
+  function confirmCloseShift() {
+    var sh = activeShift();
+    var pending = state.pendingShiftClose;
+    if (!sh || !pending || pending.shiftId !== sh.id) { closeModal(); return; }
+    var sum = closeActiveShift(sh, pending.actualCash, pending.notes);
+    state.pendingShiftClose = null;
+    closeModal();
+    refreshShiftUI();
+    var diff = round2(pending.actualCash - sum.expectedCash);
+    toast('تم إغلاق الوردية ' + sh.number + ' — ' + (diff === 0 ? 'الدرج مطابق' : (diff > 0 ? 'زيادة ' + fmtNum(diff) : 'عجز ' + fmtNum(Math.abs(diff)))), 'ok');
+  }
+  function refreshShiftUI() {
+    var sh = activeShift();
+    var chip = $('#shiftChip');
+    if (chip) {
+      chip.classList.toggle('off', !sh);
+      var lab = chip.querySelector('.sc-label');
+      var num = $('#shiftChipNum');
+      if (lab) lab.textContent = sh ? 'وردية مفتوحة' : 'فتح وردية';
+      if (num) num.textContent = sh ? sh.number : '';
+      chip.title = sh ? ('الوردية ' + sh.number + ' مفتوحة — اضغط لإدارتها وإغلاقها') : 'لا توجد وردية مفتوحة — اضغط لفتح وردية جديدة';
+    }
+    updateUserUI();
+  }
+  function updateUserUI() {
+    var u = auth.user;
+    var s = state.data.settings;
+    var initial = u ? (u.name || 'م').trim().charAt(0) : '—';
+    var role = u ? roleLabel(u.role) : '—';
+    var sa = $('#sideUserAvatar'); if (sa) sa.textContent = initial;
+    var sn = $('#sideUserName'); if (sn) sn.textContent = u ? u.name : '—';
+    var sr = $('#sideUserRole'); if (sr) sr.textContent = u ? role : '—';
+    var ua = $('#userAvatar'); if (ua) ua.textContent = initial;
+    var un = $('#userName'); if (un) un.textContent = u ? u.name : '—';
+    var ur = $('#userRole'); if (ur) ur.textContent = u ? role : '—';
+    var sub = $('#sideStoreSub'); if (sub) sub.textContent = s.storeSub || ('قالب ' + templateLabel(s.businessTemplate));
+    var brandSub = document.querySelector('.side-brand span'); if (brandSub && s.appName) brandSub.textContent = 'نظام نقاط البيع المتكامل';
+    var menu = $('#userMenu');
+    if (menu) {
+      menu.innerHTML = '<div class="um-head"><span class="user-avatar">' + esc(initial) + '</span><div><b>' + esc(u ? u.name : '—') + '</b><small>' + esc(role) + ' · ' + esc(s.storeName) + '</small></div></div>' +
+        '<button class="um-item" type="button" role="menuitem" data-action="open-shift-manage">' + ic('clock') + ' إدارة الوردية الحالية</button>' +
+        '<button class="um-item" type="button" role="menuitem" data-action="open-settings">' + ic('settings') + ' الإعدادات</button>' +
+        '<button class="um-item danger" type="button" role="menuitem" data-action="logout">' + ic('logout') + ' تسجيل الخروج</button>';
+    }
+  }
+  function templateLabel(v) {
+    for (var i = 0; i < BUSINESS_TEMPLATES.length; i++) if (BUSINESS_TEMPLATES[i].value === v) return BUSINESS_TEMPLATES[i].label;
+    return 'تجزئة ومتجر عام';
+  }
+
+  // ---------------------------------------------------------------- desktop-like auth flow
+  var SETUP_STEPS = ['بيانات المنشأة', 'نوع النشاط', 'الضرائب والعملة', 'الأجهزة والطباعة', 'المدير الأول', 'البيانات التجريبية', 'المراجعة والبدء'];
+
+  function freshSetupForm() {
+    return {
+      step: 0, error: '',
+      storeName: '', storeSub: '', phone: '', address: '', taxNumber: '', appName: 'Anfield POS',
+      template: 'retail', currency: 'ج.م', taxEnabled: false, taxRate: '14',
+      printerReady: true, printerWidth: '80', managerName: 'المدير', managerPin: '', managerPin2: '', demoData: true
+    };
+  }
+  function splashHTML() {
+    var s = state.data.settings;
+    var appLine = [s.appName || 'Anfield POS', s.storeSub || templateLabel(s.businessTemplate)].filter(Boolean).join(' · ');
+    return '<div class="auth-screen splash-screen" data-testid="app-splash" role="status" aria-live="polite" aria-label="جارٍ تشغيل ' + esc(appLine) + '">' +
+      '<div class="splash-aurora" aria-hidden="true"></div><div class="splash-grid-bg" aria-hidden="true"></div>' +
+      '<div class="splash-content">' +
+      '<img class="splash-logo" src="./icons/mark-128.png" alt="Anfield POS" width="128" height="128">' +
+      '<b class="splash-name">' + esc(state.data.onboarding && state.data.onboarding.completed ? s.storeName : (s.appName || 'Anfield POS')) + '</b>' +
+      '<span class="splash-sub">' + esc(appLine) + '</span>' +
+      '<div class="splash-progress" aria-hidden="true"><span></span></div>' +
+      '<div class="splash-caption">جارٍ تجهيز جلسة العمل…</div>' +
+      '</div>' +
+      '<div class="splash-foot">يعمل محلياً — بياناتك محفوظة على هذا الجهاز</div>' +
+      '</div>';
+  }
+  function setupField(label, field, opts) {
+    opts = opts || {};
+    var f = auth.setup.form;
+    var val = f[field] === undefined || f[field] === null ? '' : f[field];
+    var attrs = ' id="su_' + field + '" data-setup-field="' + field + '"' + (opts.autofocus ? ' data-autofocus' : '');
+    var type = opts.type || 'text';
+    if (type === 'checkbox') {
+      return '<label class="setup-check"><input type="checkbox" data-setup-field="' + field + '"' + (val ? ' checked' : '') + '><span>' + label + '</span></label>';
+    }
+    return '<div class="field' + (opts.full ? ' full' : '') + '"><label for="su_' + field + '">' + label + '</label>' +
+      '<input' + attrs + ' type="' + type + '"' + (opts.min !== undefined ? ' min="' + opts.min + '"' : '') + (opts.step ? ' step="' + opts.step + '"' : '') + (opts.inputmode ? ' inputmode="' + opts.inputmode + '"' : '') + (opts.maxlength ? ' maxlength="' + opts.maxlength + '"' : '') + ' placeholder="' + esc(opts.placeholder || '') + '" value="' + esc(val) + '"></div>';
+  }
+  function setupStepBody(f, step) {
+    if (step === 0) {
+      return '<div class="form-grid">' +
+        setupField('اسم المنشأة *', 'storeName', { placeholder: 'مثال: متجر أنفيلد', maxlength: 60, autofocus: true }) +
+        setupField('النشاط أو الوصف', 'storeSub', { placeholder: 'مثال: تجارة تجزئة — فرع رئيسي', maxlength: 60 }) +
+        setupField('الهاتف', 'phone', { placeholder: '01xxxxxxxxx', inputmode: 'tel', maxlength: 20 }) +
+        setupField('العنوان', 'address', { placeholder: 'المدينة — الشارع', maxlength: 100 }) +
+        setupField('الرقم الضريبي', 'taxNumber', { placeholder: 'اختياري', maxlength: 30 }) +
+        '<div class="field full"><label for="su_appName">اسم التطبيق</label><input id="su_appName" data-setup-field="appName" type="text" maxlength="40" placeholder="Anfield POS" value="' + esc(f.appName) + '"></div>' +
+        '<div class="field full"><label>شعار المنشأة وشعار التطبيق</label><div class="setup-logo-row"><img src="./icons/mark-128.png" alt="الشعار الافتراضي" width="48" height="48"><div><b>الشعار الافتراضي المدمج</b><span>يمكن تغيير الشعارات لاحقاً من إعدادات النسخة المكتبية</span></div></div></div>' +
+        '</div>';
+    }
+    if (step === 1) {
+      return '<div class="setup-templates" role="group" aria-label="اختر نوع النشاط">' + BUSINESS_TEMPLATES.map(function (t) {
+        return '<button class="setup-tpl' + (f.template === t.value ? ' active' : '') + '" type="button" data-action="setup-template" data-value="' + t.value + '">' +
+          '<span class="tpl-ico">' + t.icon + '</span><b>' + esc(t.label) + '</b><span class="tpl-desc">' + esc(t.desc) + '</span></button>';
+      }).join('') + '</div>';
+    }
+    if (step === 2) {
+      return '<div class="form-grid">' +
+        '<div class="field full"><label for="su_currency">العملة</label><input id="su_currency" data-setup-field="currency" type="text" maxlength="8" list="su_currency_list" placeholder="ج.م" value="' + esc(f.currency) + '" data-autofocus>' +
+        '<datalist id="su_currency_list"><option value="ج.م"></option><option value="جنيه"></option><option value="ر.س"></option><option value="د.إ"></option><option value="د.ك"></option><option value="$"></option><option value="€"></option></datalist></div>' +
+        '<div class="field full"><label class="setup-check"><input type="checkbox" data-setup-field="taxEnabled"' + (f.taxEnabled ? ' checked' : '') + '><span>تفعيل ضريبة القيمة المضافة على المبيعات</span></label></div>' +
+        '<div class="field full' + (f.taxEnabled ? '' : ' setup-dim') + '"><label for="su_taxRate">نسبة الضريبة %</label><input id="su_taxRate" data-setup-field="taxRate" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="' + esc(f.taxRate) + '"></div>' +
+        '<div class="field full"><div class="setup-note">' + ic('info') + '<span>الضريبة معطّلة افتراضياً. عند تفعيلها تُحسب على إجمالي الفاتورة وتظهر في سطر مستقل.</span></div></div>' +
+        '</div>';
+    }
+    if (step === 3) {
+      return '<div class="form-grid">' +
+        '<div class="field full"><label class="setup-check"><input type="checkbox" data-setup-field="printerReady"' + (f.printerReady ? ' checked' : '') + '><span>الطابعة جاهزة ومتصلة (طابعة حرارية للفواتير)</span></label></div>' +
+        '<div class="field full"><label for="su_printerWidth">عرض الورق</label><select id="su_printerWidth" data-setup-field="printerWidth">' +
+        '<option value="80"' + (String(f.printerWidth) === '80' ? ' selected' : '') + '>80 مم</option>' +
+        '<option value="58"' + (String(f.printerWidth) === '58' ? ' selected' : '') + '>58 مم</option></select></div>' +
+        '<div class="field full"><div class="setup-note">' + ic('printer') + '<span>في التجربة التفاعلية تتم طباعة الفاتورة عبر نافذة الطباعة في المتصفح. إعدادات الطابعة الحرارية تُحفظ وتظهر في حالة النظام.</span></div></div>' +
+        '</div>';
+    }
+    if (step === 4) {
+      return '<div class="form-grid">' +
+        setupField('اسم المدير *', 'managerName', { placeholder: 'المدير', maxlength: 40, autofocus: true }) +
+        setupField('رمز PIN من 4 إلى 8 أرقام *', 'managerPin', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: '••••' }) +
+        setupField('تأكيد رمز PIN *', 'managerPin2', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: '••••' }) +
+        '<div class="field full"><div class="setup-note">' + ic('lock') + '<span>رمز PIN هو وسيلة الدخول إلى النظام. احتفظ به في مكان آمن — يمكن للمدير تغييره لاحقاً من الإعدادات.</span></div></div>' +
+        '</div>';
+    }
+    if (step === 5) {
+      return '<div class="setup-demo-options">' +
+        '<button class="setup-demo' + (f.demoData ? ' active' : '') + '" type="button" data-action="setup-demo" data-value="1">' +
+        '<span class="demo-ico">' + ic('spark') + '</span><b>تحميل بيانات تجريبية متكاملة</b><span>نعم — أصناف وعملاء وفواتير جاهزة للاستعراض (موصى به للتجربة)</span></button>' +
+        '<button class="setup-demo' + (!f.demoData ? ' active' : '') + '" type="button" data-action="setup-demo" data-value="0">' +
+        '<span class="demo-ico">' + ic('box') + '</span><b>البدء ببياناتي الحقيقية</b><span>لا — ابدأ بقاعدة بيانات فارغة وأضف أصنافك وعملاءك بنفسك</span></button>' +
+        '</div>';
+    }
+    var tpl = BUSINESS_TEMPLATES.filter(function (t) { return t.value === f.template; })[0] || BUSINESS_TEMPLATES[0];
+    function row(k, v) { return '<div class="setup-review-row"><span>' + k + '</span><b>' + esc(v) + '</b></div>'; }
+    return '<div class="setup-review">' +
+      row('اسم المنشأة', f.storeName) + row('النشاط أو الوصف', f.storeSub || '—') +
+      row('نوع النشاط', tpl.icon + ' ' + tpl.label) +
+      row('العملة', f.currency || 'ج.م') + row('الضريبة', f.taxEnabled ? ('مفعّلة ' + f.taxRate + '%') : 'معطّلة') +
+      row('الطابعة', (f.printerReady ? 'جاهزة' : 'غير مضبوطة') + ' — عرض ' + f.printerWidth + ' مم') +
+      row('المدير', f.managerName + ' — PIN: ' + f.managerPin) +
+      row('البيانات التجريبية', f.demoData ? 'نعم — بيانات شاملة جاهزة' : 'لا — قاعدة بيانات فارغة') +
+      '</div>';
+  }
+  function setupHTML() {
+    var f = auth.setup.form, step = auth.setup.step;
+    var stepsHtml = SETUP_STEPS.map(function (t, i) {
+      return '<div class="setup-step' + (i === step ? ' active' : i < step ? ' done' : '') + '"><i>' + (i < step ? '✓' : (i + 1)) + '</i><span>' + esc(t) + '</span></div>';
+    }).join('');
+    var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="setup-back"' + (step === 0 ? ' disabled' : '') + '>السابق</button>' +
+      (step < 6
+        ? '<button class="btn btn-gold btn-sm" type="button" data-action="setup-next">التالي ' + ic('back') + '</button>'
+        : '<button class="btn btn-gold btn-sm" type="button" data-action="setup-finish">' + ic('check') + ' بدء الاستخدام</button>');
+    return '<div class="auth-screen setup-screen" data-testid="setup-wizard">' +
+      '<div class="setup-card">' +
+      '<div class="setup-head"><img src="./icons/mark-128.png" alt="Anfield POS" width="56" height="56"><div><span class="gold">الإعداد الأولي</span><h1>مرحباً بك في Anfield POS</h1><p>خطوة ' + (step + 1) + ' من 7 — ' + esc(SETUP_STEPS[step]) + '</p></div></div>' +
+      '<div class="setup-steps" aria-label="خطوات الإعداد">' + stepsHtml + '</div>' +
+      '<div class="setup-body" data-step="' + step + '">' + setupStepBody(f, step) + '</div>' +
+      '<div class="form-error' + (auth.setup.error ? ' show' : '') + '" id="setupError" role="alert">' + esc(auth.setup.error || '') + '</div>' +
+      '<div class="setup-foot">' + foot + '</div>' +
+      '</div></div>';
+  }
+  function fmtArabicDate(d) {
+    try { return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d); }
+    catch (e) { return fmtDate(d.getTime()); }
+  }
+  function fmtArabicTime(d) { return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function defaultCodesHint() {
+    var users = (state.data.users || []).slice(0, 4);
+    if (!users.length) return 'لا يوجد مستخدمون — أعد الإعداد من الإعدادات';
+    return 'رموز البدء الافتراضية — ' + users.map(function (u) { return u.name + ': ' + u.pin; }).join(' · ');
+  }
+  function loginHTML() {
+    var lg = auth.login || { userId: '', pin: '', openingCash: '0', error: '' };
+    var s = state.data.settings;
+    var users = state.data.users || [];
+    var sh = activeShift();
+    var d = new Date();
+    var cards = users.map(function (u) {
+      var sel = u.id === lg.userId;
+      return '<button class="login-user-card' + (sel ? ' is-selected' : '') + '" type="button" data-action="login-user" data-id="' + esc(u.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '" title="' + esc(u.name + ' — ' + roleLabel(u.role)) + '">' +
+        '<span class="login-avatar-frame"><span class="login-avatar">' + esc((u.name || 'م').trim().charAt(0)) + '</span>' + (sel ? '<span class="login-avatar-check">' + ic('check') + '</span>' : '') + '</span>' +
+        '<span class="login-user-name">' + esc(u.name) + '</span><span class="login-user-role">' + esc(roleLabel(u.role)) + '</span></button>';
+    }).join('');
+    var dots = '<span class="pin-dot' + (lg.pin.length > 0 ? ' on' : '') + '"></span><span class="pin-dot' + (lg.pin.length > 1 ? ' on' : '') + '"></span><span class="pin-dot' + (lg.pin.length > 2 ? ' on' : '') + '"></span><span class="pin-dot' + (lg.pin.length > 3 ? ' on' : '') + '"></span>';
+    for (var i = 4; i < lg.pin.length; i++) dots += '<span class="pin-dot on"></span>';
+    var pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(function (n) {
+      return '<button class="pad-btn" type="button" data-action="pin-digit" data-digit="' + n + '" aria-label="رقم ' + n + '">' + n + '</button>';
+    }).join('') +
+      '<button class="pad-btn pad-fn" type="button" data-action="pin-back" title="مسح آخر رقم (Backspace)" aria-label="مسح آخر رقم">' + ic('backspace') + '</button>' +
+      '<button class="pad-btn" type="button" data-action="pin-digit" data-digit="0" aria-label="رقم 0">0</button>' +
+      '<button class="pad-btn pad-ok" type="button" data-action="login-submit" title="دخول (Enter)" aria-label="دخول">' + ic('check') + '</button>';
+    var sideShift;
+    if (sh) {
+      sideShift = '<div class="sub-text">حالة الوردية الحالية</div><div class="ok-tx" style="font-size:16px;font-weight:800;margin-top:4px">وردية مفتوحة (' + esc(sh.number) + ')</div>' +
+        '<div class="sub-text" style="margin-top:4px">سيتم ربط جلسة الدخول بالوردية الجارية</div>';
+    } else {
+      sideShift = '<label class="login-label" for="loginOpening">الرصيد الافتتاحي للدرج (' + esc(s.currency) + ')</label>' +
+        '<input id="loginOpening" class="login-cash-input num" type="number" min="0" step="0.01" inputmode="decimal" value="' + esc(lg.openingCash === '' ? '0' : lg.openingCash) + '" data-login-field="openingCash" placeholder="0" aria-label="الرصيد الافتتاحي للدرج" title="اضغط Enter للدخول بعد إدخال الرصيد">' +
+        '<div class="login-opening-presets" role="group" aria-label="مبالغ افتتاحية سريعة">' + SHIFT_OPENING_PRESETS.map(function (amt) {
+          var parsed = parseOpeningCash(lg.openingCash);
+          var sel = parsed.ok && parsed.value === amt;
+          return '<button class="login-opening-preset' + (sel ? ' is-selected' : '') + '" type="button" data-action="login-preset" data-amount="' + amt + '" aria-pressed="' + (sel ? 'true' : 'false') + '" title="' + (amt === 0 ? 'بدون رصيد افتتاحي' : 'رصيد افتتاحي ' + amt + ' ' + esc(s.currency)) + '">' + amt + '</button>';
+        }).join('') + '</div>' +
+        '<div class="sub-text" style="margin-top:6px;font-size:11px">اختر مبلغاً سريعاً أو اكتبه — تُفتح الوردية تلقائياً عند الدخول.</div>';
+    }
+    var lastBackup = s.lastBackupAt ? fmtDateTime(s.lastBackupAt) : 'لم تُنشأ بعد';
+    var subtitleBits = [s.storeSub, s.appName].filter(Boolean).join(' • ');
+    return '<div class="auth-screen login-screen" data-testid="login-screen">' +
+      '<div class="login-main"><div class="login-card card">' +
+      '<img class="login-logo" src="./icons/mark-128.png" alt="Anfield POS" width="72" height="72">' +
+      '<h1 class="login-store">' + esc(s.storeName || s.appName || 'Anfield POS') + '</h1>' +
+      (subtitleBits ? '<div class="login-app-sub">' + esc(subtitleBits) + '</div>' : '') +
+      '<div class="login-gold-line">' + esc(s.appName || 'Anfield POS') + ' · اختر المستخدم وأدخل رمز PIN</div>' +
+      '<div class="login-user-list" role="group" aria-label="اختر المستخدم">' + cards + '</div>' +
+      '<div class="pin-dots" aria-label="رمز الدخول">' + dots + '</div>' +
+      '<div class="chip bad login-error' + (lg.error ? '' : ' hidden') + '" role="alert" id="loginError">' + esc(lg.error || '') + '</div>' +
+      '<div class="pin-pad" role="group" aria-label="لوحة أرقام رمز الدخول">' + pad + '</div>' +
+      '<div class="login-keyboard-hint"><span><span class="kbd">↑</span> <span class="kbd">↓</span> تبديل المستخدم</span><span><span class="kbd">Enter</span> دخول</span><span><span class="kbd">Esc</span> مسح الرمز</span></div>' +
+      '<div class="sub-text login-hint" data-testid="login-hint">' + esc(defaultCodesHint()) + '</div>' +
+      '</div></div>' +
+      '<aside class="login-side" aria-label="حالة الوردية والنظام">' +
+      '<div class="gold login-side-title">بدء الوردية</div>' +
+      '<div class="login-panel card">' + sideShift + '</div>' +
+      '<div class="login-panel card"><div class="sub-text">التاريخ والوقت</div><div class="login-date" id="loginDate">' + esc(fmtArabicDate(d)) + '</div><div class="login-time num" id="loginTime">' + esc(fmtArabicTime(d)) + '</div></div>' +
+      '<div class="login-panel card"><div class="sub-text" style="margin-bottom:8px">حالة النظام</div>' +
+      '<div class="login-status"><div class="ok-tx">' + ic('database') + '<span>قاعدة البيانات (Realm): جاهزة ومشفّرة</span></div>' +
+      '<div class="' + (s.printerReady ? 'ok-tx' : 'warn-tx') + '">' + ic('printer') + '<span>الطابعة: ' + (s.printerReady ? ('جاهزة (' + esc(s.printerWidth || 80) + ' مم)') : 'غير مضبوطة — طباعة النظام / PDF') + '</span></div>' +
+      '<div class="ok-tx">' + ic('barcode') + '<span>قارئ الباركود USB: جاهز</span></div>' +
+      '<div class="mu-tx">' + ic('archive') + '<span>آخر نسخة احتياطية: ' + esc(lastBackup) + '</span></div></div></div>' +
+      '<button class="btn btn-gold btn-lg btn-block login-submit" type="button" data-action="login-submit"' + (lg.pin.length < 4 ? ' disabled' : '') + '>' + ic('check') + ' ' + (sh ? 'دخول للنظام' : 'ابدأ الوردية') + '</button>' +
+      '</aside></div>';
+  }
+  function welcomeHTML(w) {
+    var s = state.data.settings, sh = activeShift();
+    var sum = sh ? shiftSummary(sh) : null;
+    var online = navigator.onLine !== false;
+    var chipOk = function (icon, text) { return '<span class="welcome-chip ok">' + ic(icon) + ' ' + text + '</span>'; };
+    var chipWarn = function (icon, text) { return '<span class="welcome-chip warn">' + ic(icon) + ' ' + text + '</span>'; };
+    var chips = chipOk('check', 'النظام جاهز') +
+      (sh ? chipOk('wallet', 'الوردية مفتوحة') : chipWarn('wallet', 'بانتظار فتح الوردية')) +
+      (s.printerReady ? chipOk('printer', 'الطابعة جاهزة') : chipWarn('printer', 'الطابعة غير مضبوطة')) +
+      (online ? chipOk('wifi', 'متصل بالنظام') : chipWarn('wifioff', 'بدون إنترنت — يعمل محلياً'));
+    var stats = '';
+    if (sh && sum) {
+      stats = '<div class="welcome-stats">' +
+        '<div class="welcome-stat"><span>افتتاحية الدرج</span><b class="num">' + fmtNum(sum.openingCash) + ' ' + esc(s.currency) + '</b></div>' +
+        '<div class="welcome-stat"><span>مبيعات الوردية</span><b class="num">' + fmtNum(sum.salesTotal) + ' ' + esc(s.currency) + '</b></div>' +
+        '<div class="welcome-stat"><span>فواتير الوردية</span><b class="num">' + fmtInt(sum.invoiceCount) + '</b></div>' +
+        '<div class="welcome-stat"><span>مرتجعات الوردية</span><b class="num">' + fmtNum(sum.refundsTotal) + ' ' + esc(s.currency) + '</b></div>' +
+        '<div class="welcome-stat"><span>بدأت</span><b class="num">' + fmtTime(sh.openedAt) + '</b></div>' +
+        '</div>';
+    }
+    var alerts = w.alerts || [];
+    var alertsHtml = alerts.length ? '<div class="welcome-alerts"><div class="welcome-alerts-title">' + ic('alert') + ' تنبيهات مهمة</div><ul>' +
+      alerts.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></div>' : '';
+    var progress = w.duration > 0 ? '<div class="welcome-progress" aria-hidden="true"><span style="animation-duration:' + w.duration + 's"></span></div>' : '';
+    var voiceBtn = '<button class="btn welcome-btn" type="button" data-action="welcome-voice">' + ic(s.welcomeVoice ? 'volume' : 'mute') + ' ' + (s.welcomeVoice ? 'إيقاف الترحيب الصوتي' : 'تشغيل الترحيب الصوتي') + '</button>';
+    var openShiftBtn = !sh ? '<button class="btn welcome-btn" type="button" data-action="welcome-open-shift">' + ic('unlock') + ' فتح الوردية الآن</button>' : '';
+    return '<div class="welcome-overlay" role="dialog" aria-modal="true" aria-label="شاشة الترحيب" data-testid="welcome-screen">' +
+      '<div class="welcome-card">' +
+      '<img class="welcome-logo" src="./icons/mark-128.png" alt="Anfield POS" width="72" height="72">' +
+      '<div class="welcome-store">' + esc(s.storeName) + '</div>' +
+      (s.storeSub ? '<div class="welcome-subtitle">' + esc(s.storeSub) + '</div>' : '') +
+      '<div class="welcome-app-name">' + esc([s.appName || 'Anfield POS', templateLabel(s.businessTemplate)].join(' · ')) + '</div>' +
+      '<div class="welcome-greeting">' + esc(w.greeting) + '، ' + esc(auth.user ? auth.user.name : '') + '</div>' +
+      '<p class="welcome-message">' + esc(w.message) + '</p>' +
+      (s.welcomeVoice ? '<div class="welcome-voice-status" role="status"><span class="voice-bars"><i></i><i></i><i></i><i></i></span> جارٍ نطق رسالة الترحيب الصوتية</div>' : '') +
+      '<div class="welcome-datetime"><span>' + esc(w.date) + '</span><i></i><span class="num">' + esc(w.time) + '</span></div>' +
+      '<div class="welcome-chips">' + chips + '</div>' +
+      stats + alertsHtml + progress +
+      '<div class="welcome-actions">' + voiceBtn + openShiftBtn +
+      '<button class="btn btn-gold welcome-btn welcome-enter" type="button" data-action="welcome-enter" autofocus>' + ic('check') + ' دخول الكاشير</button>' +
+      '</div>' +
+      '<div class="welcome-hint"><span class="kbd">Enter</span> أو <span class="kbd">Esc</span> للإغلاق</div>' +
+      '</div></div>';
+  }
+
+  function parseLocationRoute() {
+    var q = '';
+    try { q = new URLSearchParams(location.search).get('route') || ''; } catch (e) {}
+    var h = (location.hash || '').replace(/^#\/?/, '');
+    var r = h || q || '';
+    return ROUTES.indexOf(r) >= 0 ? r : '';
+  }
+  function pickInitialRoute(user) {
+    var explicit = parseLocationRoute();
+    var allowed = ROLE_PERMS[user && user.role] || ROLE_PERMS.cashier;
+    if (explicit && allowed.indexOf(explicit) >= 0) return explicit;
+    return defaultRouteForRole(user ? user.role : 'manager');
+  }
+  function renderAuth() {
+    var root = $('#authRoot');
+    if (!root) return;
+    var phase = auth.phase;
+    var hideShell = phase === 'boot' || phase === 'setup' || phase === 'login';
+    document.body.classList.toggle('auth-active', hideShell);
+    if (phase === 'boot') { root.innerHTML = splashHTML(); return; }
+    if (phase === 'setup' && auth.setup) { root.innerHTML = setupHTML(); focusAutomation(root); return; }
+    if (phase === 'login' && auth.login) { root.innerHTML = loginHTML(); return; }
+    if (phase === 'welcome' && auth.welcome) { root.innerHTML = welcomeHTML(auth.welcome); return; }
+    root.innerHTML = '';
+  }
+  function focusAutomation(root) {
+    setTimeout(function () {
+      var f = root.querySelector('[data-autofocus]');
+      if (f && window.innerWidth > 760) { try { f.focus(); } catch (e) {} }
+    }, 40);
+  }
+  function openLogin(preferId) {
+    auth.phase = 'login';
+    var users = state.data.users || [];
+    var uid = preferId || (users[0] ? users[0].id : '');
+    var keepCash = auth.login && auth.login.openingCash !== undefined ? auth.login.openingCash : '0';
+    auth.login = { userId: uid, pin: '', openingCash: (keepCash === '' ? '0' : keepCash), error: '' };
+    renderAuth();
+  }
+  function doLogin() {
+    var lg = auth.login;
+    if (!lg) return;
+    var u = userById(lg.userId);
+    if (!u) { lg.error = 'اختر المستخدم أولاً'; lg.pin = ''; renderAuth(); return; }
+    if (!/^\d{4,8}$/.test(lg.pin || '')) { lg.error = 'أدخل رمز PIN صحيحاً (4 أرقام على الأقل)'; lg.pin = ''; renderAuth(); return; }
+    if ((u.pin || '') !== lg.pin) { lg.error = 'رمز PIN غير صحيح — حاول مرة أخرى'; lg.pin = ''; renderAuth(); var b = $('#loginError'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
+    if (!activeShift()) {
+      var parsed = parseOpeningCash(lg.openingCash);
+      if (!parsed.ok) { lg.error = parsed.error; renderAuth(); return; }
+      openShift(parsed.value, u);
+    }
+    finishLogin(u);
+  }
+  function buildWelcomeAlerts() {
+    var out = [], low = 0, outOfStock = 0;
+    (state.data.products || []).forEach(function (p) {
+      if (p.service) return;
+      var st = Number(p.stock) || 0;
+      if (st <= 0) outOfStock++;
+      else if (st <= Number(p.min || 0)) low++;
+    });
+    if (low > 0) out.push('يوجد ' + low + ' صنف عند الحد الأدنى للمخزون — راجع شاشة المخزون.');
+    if (outOfStock > 0) out.push(outOfStock + ' صنف نفد من المخزون.');
+    var parked = (state.data.parked || []).length;
+    if (parked > 0) out.push('لديك ' + parked + ' فاتورة معلّقة لم تُستكمل.');
+    if (!activeShift()) out.push('لم تُفتح وردية بعد — افتح الوردية لبدء البيع.');
+    return out;
+  }
+  function speakWelcome(text, on) {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      if (!on || !text) return;
+      var utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ar-EG'; utter.rate = 0.98;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+  function finishLogin(user) {
+    var s = state.data.settings;
+    var now = new Date();
+    auth.user = user;
+    auth.login = null;
+    writeTabUser(user.id);
+    writeSessionMeta({ userId: user.id, name: user.name, at: Date.now(), shiftId: activeShift() ? activeShift().id : '' });
+    var msg = welcomeMessageFor(user.name, s.storeName, now.getHours());
+    auth.welcome = {
+      greeting: greetingForHour(now.getHours()), message: msg,
+      date: fmtArabicDate(now), time: fmtArabicTime(now),
+      duration: Math.max(0, Number(s.welcomeDurationSec === undefined ? DEFAULT_WELCOME_DURATION : s.welcomeDurationSec) || 0),
+      alerts: buildWelcomeAlerts()
+    };
+    auth.phase = 'welcome';
+    hideToast();
+    state.route = pickInitialRoute(user);
+    closeSidebar(); closeMore(); closeCart();
+    buildNav();
+    render();
+    refreshShiftUI();
+    renderAuth();
+    if (s.welcomeVoice) speakWelcome(msg, true);
+    scheduleWelcomeClose(auth.welcome.duration);
+  }
+  function scheduleWelcomeClose(sec) {
+    clearTimeout(auth.welcomeTimer);
+    if (sec > 0) auth.welcomeTimer = setTimeout(function () { dismissWelcome(); }, sec * 1000);
+  }
+  function dismissWelcome() {
+    if (auth.phase !== 'welcome') return;
+    clearTimeout(auth.welcomeTimer); auth.welcomeTimer = null;
+    speakWelcome('', false);
+    auth.welcome = null;
+    auth.phase = 'app';
+    renderAuth();
+    enterShell();
+  }
+  function enterShell() {
+    if (!auth.user) { openLogin(); return; }
+    auth.phase = 'app';
+    renderAuth();
+    var explicit = parseLocationRoute();
+    var allowed = ROLE_PERMS[auth.user.role] || ROLE_PERMS.cashier;
+    var route = (explicit && allowed.indexOf(explicit) >= 0) ? explicit : defaultRouteForRole(auth.user.role);
+    state.route = route;
+    try { history.replaceState({ route: route }, '', '#/' + route); } catch (e) {}
+    buildNav();
+    if (!canAccess(state.route)) state.route = route;
+    render();
+    refreshShiftUI();
+    window.scrollTo(0, 0);
+  }
+  function logout() {
+    clearTimeout(auth.welcomeTimer); auth.welcomeTimer = null;
+    speakWelcome('', false);
+    var prev = auth.user ? auth.user.id : '';
+    auth.user = null; auth.welcome = null;
+    writeTabUser(''); writeSessionMeta({});
+    closeModal(); closeSidebar(); closeMore(); closeCart();
+    state.cart = { items: [], customerId: '', discountType: 'percent', discountValue: '', payMethod: 'cash', cashReceived: '', notes: '' };
+    state.parkedForm = null;
+    save();
+    auth.login = null;
+    openLogin(prev);
+  }
+  function bootFlow() {
+    clearTimeout(auth.splashTimer);
+    var completed = !!(state.data.onboarding && state.data.onboarding.completed === true);
+    auth.phase = 'boot';
+    renderAuth();
+    auth.splashTimer = setTimeout(function () {
+      if (!completed) {
+        auth.setup = { step: 0, form: freshSetupForm(), error: '' };
+        auth.phase = 'setup';
+        renderAuth();
+        return;
+      }
+      var saved = readTabUser();
+      var u = saved ? userById(saved) : null;
+      if (u) { auth.user = u; auth.phase = 'app'; enterShell(); return; }
+      openLogin();
+    }, 1100);
+  }
+  function setupNext() {
+    var f = auth.setup.form, step = auth.setup.step, err = '';
+    if (step === 0 && !String(f.storeName || '').trim()) err = 'اسم المنشأة مطلوب';
+    if (step === 2) {
+      if (!String(f.currency || '').trim()) err = 'أدخل رمز العملة';
+      else if (f.taxEnabled) {
+        var r = Number(f.taxRate);
+        if (!isFinite(r) || r < 0 || r > 100) err = 'أدخل نسبة ضريبة صحيحة من 0 إلى 100';
+      }
+    }
+    if (step === 4) {
+      if (!String(f.managerName || '').trim()) err = 'اسم المدير مطلوب';
+      else if (!/^\d{4,8}$/.test(String(f.managerPin || ''))) err = 'رمز PIN يجب أن يتكون من 4 إلى 8 أرقام';
+      else if (String(f.managerPin) !== String(f.managerPin2 || '')) err = 'رمزا PIN غير متطابقين';
+    }
+    if (err) { auth.setup.error = err; renderAuth(); return; }
+    auth.setup.error = '';
+    if (step < 6) { auth.setup.step = step + 1; renderAuth(); }
+    else { finishSetup(); }
+  }
+  function setupBack() {
+    if (!auth.setup || auth.setup.step <= 0) return;
+    auth.setup.step -= 1; auth.setup.error = '';
+    renderAuth();
+  }
+  function finishSetup() {
+    var f = auth.setup.form;
+    if (!String(f.storeName || '').trim()) { auth.setup.step = 0; auth.setup.error = 'اسم المنشأة مطلوب'; renderAuth(); return; }
+    if (!/^\d{4,8}$/.test(String(f.managerPin || ''))) { auth.setup.step = 4; auth.setup.error = 'رمز PIN يجب أن يتكون من 4 إلى 8 أرقام'; renderAuth(); return; }
+    var s = state.data.settings;
+    s.storeName = String(f.storeName).trim();
+    s.storeSub = String(f.storeSub || '').trim();
+    s.phone = String(f.phone || '').trim();
+    s.address = String(f.address || '').trim();
+    s.taxNumber = String(f.taxNumber || '').trim();
+    s.appName = String(f.appName || '').trim() || 'Anfield POS';
+    s.businessTemplate = f.template;
+    s.currency = String(f.currency || '').trim() || 'ج.م';
+    s.taxEnabled = !!f.taxEnabled;
+    s.taxRate = Number(f.taxRate) || 0;
+    s.printerReady = !!f.printerReady;
+    s.printerWidth = f.printerWidth === '58' ? 58 : 80;
+    if (!f.demoData) {
+      state.data.products = []; state.data.customers = []; state.data.invoices = []; state.data.shifts = []; state.data.parked = [];
+      s.nextInvoiceNo = 1001;
+      state.data.users = [{ id: 'usr-manager', name: String(f.managerName).trim(), role: 'manager', pin: String(f.managerPin) }];
+    } else {
+      if (!Array.isArray(state.data.products) || !state.data.products.length) {
+        var fresh = createSeed();
+        state.data.products = fresh.products; state.data.customers = fresh.customers; state.data.invoices = fresh.invoices; state.data.shifts = fresh.shifts; state.data.parked = [];
+        s.nextInvoiceNo = fresh.settings.nextInvoiceNo || 1331;
+      }
+      var users = Array.isArray(state.data.users) && state.data.users.length ? state.data.users : defaultUsers();
+      var mgr = users.filter(function (u) { return u.role === 'manager'; })[0];
+      if (!mgr) { mgr = { id: 'usr-manager', name: String(f.managerName).trim(), role: 'manager', pin: String(f.managerPin) }; users.unshift(mgr); }
+      mgr.name = String(f.managerName).trim(); mgr.pin = String(f.managerPin);
+      state.data.users = users;
+    }
+    state.data.onboarding = { completed: true, businessTemplate: f.template, completedAt: Date.now() };
+    state.cart = { items: [], customerId: '', discountType: 'percent', discountValue: '', payMethod: 'cash', cashReceived: '', notes: '' };
+    save();
+    auth.setup = null; auth.login = null;
+    hideToast();
+    var first = state.data.users[0];
+    openLogin(first ? first.id : '');
   }
 
   // ---------------------------------------------------------------- cart / products logic
@@ -345,6 +1184,8 @@
 
   function checkout() {
     if (!state.cart.items.length) { showCartError('السلة فارغة — أضف أصنافاً أولاً'); return null; }
+    var shift = activeShift();
+    if (!shift) { showCartError('لا توجد وردية مفتوحة — افتح وردية أولاً لإتمام البيع'); return null; }
     var t = cartTotals();
     var pm = state.cart.payMethod;
     var cust = state.cart.customerId ? state.data.customers.filter(function (c) { return c.id === state.cart.customerId; })[0] : null;
@@ -374,7 +1215,8 @@
       total: total, cost: t.cost, profit: t.profit, payMethod: pm, cashReceived: cashReceived,
       change: pm === 'cash' ? round2(cashReceived - total) : 0,
       customerId: cust ? cust.id : '', customerName: cust ? cust.name : '', notes: (state.cart.notes || '').trim(),
-      status: 'completed', cancelledAt: null
+      status: 'completed', cancelledAt: null,
+      shiftId: shift.id, cashierId: auth.user ? auth.user.id : '', cashierName: auth.user ? auth.user.name : ''
     };
     // apply stock
     inv.items.forEach(function (it) {
@@ -399,9 +1241,20 @@
     return inv;
   }
 
+  function invoiceShift(inv) {
+    if (!inv || !inv.shiftId) return null;
+    var l = state.data.shifts || [];
+    for (var i = 0; i < l.length; i++) if (l[i].id === inv.shiftId) return l[i];
+    return null;
+  }
+  function invoiceClosedShift(inv) {
+    var sh = invoiceShift(inv);
+    return !!(sh && sh.status === 'closed');
+  }
   function cancelInvoice(id) {
     var inv = state.data.invoices.filter(function (x) { return x.id === id; })[0];
     if (!inv || inv.status === 'cancelled') return;
+    if (invoiceClosedShift(inv)) { toast('لا يمكن إلغاء فاتورة تابعة لوردية مغلقة', 'warn'); closeModal(); return; }
     inv.status = 'cancelled';
     inv.cancelledAt = Date.now();
     inv.items.forEach(function (it) {
@@ -743,7 +1596,9 @@
       '</section>' +
       '<aside class="cart-panel card" id="cartPanel" aria-label="سلة البيع">' +
       '<div class="cart-head"><h3>' + ic('cart') + ' سلة البيع <span id="cartCountPill">0</span></h3>' +
-      '<div class="cart-head-right"><button class="link-btn muted" type="button" data-action="clear-cart">تفريغ السلة</button>' +
+      '<div class="cart-head-right"><button class="link-btn" type="button" data-action="park-cart" title="حفظ السلة الحالية كفاتورة معلّقة واسترجاعها لاحقاً">تعليق الفاتورة</button>' +
+      '<button class="link-btn muted" type="button" data-action="open-parked" title="الفواتير المعلّقة">المعلّقة (<span id="parkedCount">' + (state.data.parked ? state.data.parked.length : 0) + '</span>)</button>' +
+      '<button class="link-btn muted" type="button" data-action="clear-cart">تفريغ السلة</button>' +
       '<button class="icon-btn sm cart-close" type="button" data-action="close-cart" aria-label="إغلاق السلة">×</button></div></div>' +
       '<div class="cart-items" id="cartItems"></div>' +
       '<div class="cart-foot">' +
@@ -794,9 +1649,80 @@
     h += '</div>';
     return h;
   }
+  function parkedCartSnapshot() {
+    return {
+      id: uid('park'), at: Date.now(), cashierId: auth.user ? auth.user.id : '', cashierName: auth.user ? auth.user.name : '',
+      items: state.cart.items.map(function (it) { return { id: it.id, qty: it.qty }; }),
+      customerId: state.cart.customerId || '', discountType: state.cart.discountType, discountValue: state.cart.discountValue,
+      payMethod: state.cart.payMethod, notes: state.cart.notes || '', total: cartTotals().total
+    };
+  }
+  function parkedTotal(p) {
+    var sub = 0;
+    (p.items || []).forEach(function (it) {
+      var pr = prodById(it.id); if (!pr) return;
+      sub += (Number(pr.price) || 0) * (Number(it.qty) || 0);
+    });
+    var disc = 0;
+    if (p.discountType === 'percent') disc = sub * (Number(p.discountValue) || 0) / 100;
+    else if (p.discountType === 'amount') disc = Number(p.discountValue) || 0;
+    disc = Math.max(0, Math.min(sub, disc));
+    return round2(sub - disc);
+  }
+  function parkCart() {
+    if (!state.cart.items.length) { showCartError('السلة فارغة — أضف أصنافاً أولاً لتعليق الفاتورة'); return; }
+    if (!Array.isArray(state.data.parked)) state.data.parked = [];
+    var snap = parkedCartSnapshot();
+    snap.total = parkedTotal(snap);
+    state.data.parked.unshift(snap);
+    state.cart = { items: [], customerId: '', discountType: 'percent', discountValue: '', payMethod: 'cash', cashReceived: '', notes: '' };
+    save(); closeModal(); render(); toast('تم تعليق الفاتورة — استرجعها من «المعلّقة»', 'ok');
+  }
+  function doRestoreParked(id) {
+    var list = state.data.parked || [];
+    var p = null, idx = -1;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) { p = list[i]; idx = i; break; }
+    if (!p) { closeModal(); return; }
+    list.splice(idx, 1);
+    var items = [];
+    (p.items || []).forEach(function (it) {
+      var pr = prodById(it.id); if (!pr) return;
+      items.push({ id: pr.id, qty: Math.max(1, Number(it.qty) || 1) });
+    });
+    state.cart = {
+      items: items, customerId: p.customerId || '', discountType: p.discountType || 'percent', discountValue: p.discountValue || '',
+      payMethod: p.payMethod || 'cash', cashReceived: '', notes: p.notes || ''
+    };
+    sanitizeCart();
+    save(); closeModal();
+    state.route = 'pos';
+    try { history.replaceState({ route: 'pos' }, '', '#/pos'); } catch (e) {}
+    render(); syncCart();
+    toast('تم استرجاع الفاتورة المعلّقة إلى السلة', 'ok');
+  }
+  function openParkedList() {
+    var list = state.data.parked || [];
+    var body = '<div class="modal-body"><div class="parked-list">';
+    if (!list.length) body += '<div class="empty-state"><div class="es-ico">' + ic('archive') + '</div><b>لا توجد فواتير معلّقة</b><p>يمكنك تعليق أي سلة بيع مؤقتاً والعودة لاستكمالها في أي وقت.</p></div>';
+    else {
+      body += list.map(function (p) {
+        var total = parkedTotal(p);
+        var count = (p.items || []).reduce(function (s, it) { return s + (Number(it.qty) || 0); }, 0);
+        var cu = p.customerId ? state.data.customers.filter(function (c) { return c.id === p.customerId; })[0] : null;
+        return '<div class="parked-row"><div class="parked-info"><b>' + fmtTime(p.at) + ' — ' + fmtInt(count) + ' قطعة</b><span>' + (cu ? esc(cu.name) : 'عميل نقدي') + ' · بواسطة ' + esc(p.cashierName || '—') + (p.notes ? ' · ' + esc(p.notes) : '') + '</span></div>' +
+          '<div class="parked-nums"><b class="num">' + fmtNum(total) + ' ' + esc(cur()) + '</b>' +
+          '<div class="parked-actions"><button class="btn btn-gold btn-sm" type="button" data-action="restore-parked" data-id="' + esc(p.id) + '">' + ic('restore') + ' استرجاع</button>' +
+          '<button class="mini-icon" type="button" data-action="delete-parked" data-id="' + esc(p.id) + '" title="حذف الفاتورة المعلّقة" aria-label="حذف">' + ic('trash') + '</button></div></div></div>';
+      }).join('');
+    }
+    body += '</div></div>';
+    var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="close-modal">إغلاق</button>';
+    openModal(modalShell({ title: 'الفواتير المعلّقة', subtitle: 'سلال بيع محفوظة مؤقتاً — استرجعها لاستكمال البيع', body: body, foot: foot, cls: 'modal-md' }));
+  }
   function syncCart() {
     var count = cartCount();
     var t = cartTotals();
+    var pc = $('#parkedCount'); if (pc) pc.textContent = String((state.data.parked || []).length);
     var items = $('#cartItems');
     if (items) {
       items.innerHTML = cartItemsHTML();
@@ -853,6 +1779,11 @@
     });
     var countEl = $('#posCount');
     if (countEl) countEl.textContent = 'عرض ' + fmtInt(list.length) + ' من ' + fmtInt(state.data.products.length) + ' صنف';
+    if (!state.data.products.length) {
+      grid.innerHTML = '<div class="pos-empty"><b>لا توجد أصناف بعد</b>أضف أصنافك الأولى من شاشة المخزون لتبدأ البيع.' +
+        '<div style="margin-top:12px"><button class="btn btn-gold btn-sm" type="button" data-route="inventory">' + ic('box') + ' الذهاب إلى المخزون</button></div></div>';
+      return;
+    }
     if (!list.length) {
       grid.innerHTML = '<div class="pos-empty"><b>لا توجد نتائج مطابقة</b>جرّب كلمة بحث أخرى أو اختر تصنيفاً مختلفاً.</div>';
       return;
@@ -1165,7 +2096,10 @@
       '<div class="form-grid">' +
       '<div class="field full"><label for="setStoreName">اسم المنشأة</label><input id="setStoreName" type="text" maxlength="60" value="' + esc(s.storeName) + '"></div>' +
       '<div class="field"><label for="setStoreSub">وصف فرعي (فرع / نشاط)</label><input id="setStoreSub" type="text" maxlength="60" value="' + esc(s.storeSub || '') + '"></div>' +
+      '<div class="field"><label for="setAppName">اسم التطبيق</label><input id="setAppName" type="text" maxlength="40" value="' + esc(s.appName || 'Anfield POS') + '"></div>' +
       '<div class="field"><label for="setCurrency">رمز العملة</label><input id="setCurrency" type="text" maxlength="8" value="' + esc(s.currency) + '"></div>' +
+      '<div class="field"><label for="setPhone">الهاتف</label><input id="setPhone" type="text" maxlength="20" value="' + esc(s.phone || '') + '"></div>' +
+      '<div class="field full"><label for="setAddress">العنوان</label><input id="setAddress" type="text" maxlength="100" value="' + esc(s.address || '') + '"></div>' +
       '</div>' +
       '<div style="margin-top:12px"><button class="btn btn-gold btn-sm" type="button" data-action="save-settings">' + ic('check') + ' حفظ بيانات المنشأة</button></div>' +
       '</div>' +
@@ -1183,6 +2117,16 @@
       '<div class="setting-row"><div class="sr-label"><b>حجم البيانات المحفوظة</b><span>' + fmtInt(state.data.products.length) + ' صنف · ' + fmtInt(state.data.invoices.length) + ' فاتورة · ' + fmtInt(state.data.customers.length) + ' عميل</span></div><span class="pill muted">' + (bytes / 1024).toFixed(1) + ' كيلوبايت</span></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:13px"><button class="btn btn-ghost btn-sm" type="button" data-action="export-data">' + ic('download') + ' تنزيل نسخة احتياطية JSON</button>' +
       '<button class="btn btn-danger btn-sm" type="button" data-action="reset-data">' + ic('restore') + ' إعادة تعيين البيانات التجريبية</button></div>' +
+      '</div>' +
+      '<div class="card setting-card"><h3>' + ic('users') + ' المستخدمون ورموز الدخول</h3><p>أدر المستخدمين وأدوارهم ورموز PIN المستخدمة في شاشة تسجيل الدخول (المدير: صلاحية كاملة · كاشير: البيع والعملاء · أمين مخزن: المخزون).</p>' +
+      '<div class="users-list">' + (state.data.users || []).map(function (u) {
+        var isMe = auth.user && auth.user.id === u.id;
+        return '<div class="user-row"><span class="user-row-avatar">' + esc((u.name || 'م').trim().charAt(0)) + '</span>' +
+          '<div class="user-row-info"><b>' + esc(u.name) + (isMe ? ' <small class="pill gold">أنت</small>' : '') + '</b><span>' + esc(roleLabel(u.role)) + ' · PIN: <code dir="ltr">' + esc(u.pin) + '</code></span></div>' +
+          '<div class="row-actions"><button class="mini-icon" type="button" data-action="edit-user" data-id="' + esc(u.id) + '" title="تعديل المستخدم" aria-label="تعديل">' + ic('edit') + '</button>' +
+          '<button class="mini-icon" type="button" data-action="delete-user" data-id="' + esc(u.id) + '" title="حذف المستخدم" aria-label="حذف">' + ic('trash') + '</button></div></div>';
+      }).join('') + '</div>' +
+      '<div style="margin-top:12px"><button class="btn btn-ghost btn-sm" type="button" data-action="new-user">' + ic('plus') + ' إضافة مستخدم</button></div>' +
       '</div>' +
       '<div class="card setting-card" style="grid-column:1/-1"><h3>' + ic('info') + ' عن هذه النسخة</h3>' +
       '<div class="about-lines">' +
@@ -1280,36 +2224,56 @@
 
   // ---------------------------------------------------------------- navigation / shell
   var NAV = [
-    { route: 'dashboard', label: 'لوحة التحكم', icon: 'dashboard' },
-    { route: 'pos', label: 'نقطة البيع', icon: 'cart' },
-    { route: 'inventory', label: 'المخزون', icon: 'box' },
+    { route: 'pos', label: 'البيع', icon: 'cart' },
+    { route: 'dashboard', label: 'الرئيسية', icon: 'dashboard' },
     { route: 'invoices', label: 'الفواتير', icon: 'receipt' },
+    { route: 'inventory', label: 'المخزون', icon: 'box' },
     { route: 'customers', label: 'العملاء', icon: 'users' },
     { route: 'reports', label: 'التقارير', icon: 'chart' },
     { route: 'settings', label: 'الإعدادات', icon: 'settings' }
   ];
+  var NAV_GROUPS = [
+    { title: 'المبيعات اليومية', routes: ['pos', 'dashboard', 'invoices'] },
+    { title: 'المخزون والمدفوعات', routes: ['inventory', 'customers'] },
+    { title: 'التحليل والإدارة', routes: ['reports', 'settings'] }
+  ];
+  var BOTTOM_ORDER = ['pos', 'dashboard', 'invoices', 'inventory', 'customers', 'reports', 'settings'];
+  function navByRoute(route) {
+    for (var i = 0; i < NAV.length; i++) if (NAV[i].route === route) return NAV[i];
+    return null;
+  }
   function buildNav() {
+    var allowed = allowedRoutes();
+    function navBtn(n) {
+      var badge = n.route === 'pos' ? '<span class="nav-badge gold" data-badge="cart" style="display:none">0</span>' :
+        n.route === 'inventory' ? '<span class="nav-badge" data-badge="low" style="display:none">0</span>' : '';
+      return '<button class="nav-item" type="button" data-route="' + n.route + '" data-nav="' + n.route + '"><span class="nav-ico">' + ic(n.icon) + '</span><span>' + n.label + '</span>' + badge + '</button>';
+    }
     var side = $('#sideNav');
     if (side) {
-      side.innerHTML = NAV.map(function (n) {
-        var badge = n.route === 'pos' ? '<span class="nav-badge gold" data-badge="cart" style="display:none">0</span>' :
-          n.route === 'inventory' ? '<span class="nav-badge" data-badge="low" style="display:none">0</span>' : '';
-        return '<button class="nav-item" type="button" data-route="' + n.route + '" data-nav="' + n.route + '"><span class="nav-ico">' + ic(n.icon) + '</span><span>' + n.label + '</span>' + badge + '</button>';
+      side.innerHTML = NAV_GROUPS.map(function (g) {
+        var items = g.routes.filter(function (r) { return allowed.indexOf(r) >= 0; }).map(navByRoute).filter(Boolean);
+        if (!items.length) return '';
+        return '<div class="nav-group"><div class="nav-group-title">' + esc(g.title) + '</div>' + items.map(navBtn).join('') + '</div>';
       }).join('');
     }
+    var bottomRoutes = BOTTOM_ORDER.filter(function (r) { return allowed.indexOf(r) >= 0; });
+    var bottomItems = bottomRoutes.slice(0, 4).map(navByRoute).filter(Boolean);
+    var moreRoutes = bottomRoutes.slice(4);
     var bottom = $('#bottomNav');
     if (bottom) {
-      var items = [NAV[0], NAV[1], NAV[3], NAV[2]];
-      bottom.innerHTML = items.map(function (n) {
+      bottom.innerHTML = bottomItems.map(function (n) {
         return '<button class="bn-item" type="button" data-route="' + n.route + '" data-nav="' + n.route + '"><span class="bn-ico">' + ic(n.icon) + '</span><span>' + n.label + '</span></button>';
       }).join('') +
         '<button class="bn-item" type="button" data-action="open-more" id="bnMore"><span class="bn-ico">' + ic('more') + '</span><span>المزيد</span></button>';
     }
     var more = $('#moreGrid');
     if (more) {
-      more.innerHTML = [NAV[4], NAV[5], NAV[6]].map(function (n) {
+      more.innerHTML = moreRoutes.map(navByRoute).filter(Boolean).map(function (n) {
         return '<button class="more-item" type="button" data-route="' + n.route + '">' + ic(n.icon) + '<span>' + n.label + '</span></button>';
       }).join('') +
+        '<button class="more-item" type="button" data-action="open-shift-manage">' + ic('clock') + '<span>الوردية</span></button>' +
+        '<button class="more-item" type="button" data-action="logout">' + ic('logout') + '<span>تسجيل الخروج</span></button>' +
         '<button class="more-item" type="button" data-action="install">' + ic('download') + '<span>تثبيت التطبيق</span></button>' +
         '<a class="more-item" href="../index.html">' + ic('back') + '<span>صفحة الموقع</span></a>';
     }
@@ -1323,15 +2287,16 @@
   function updateNav() {
     $$('#sideNav [data-nav]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-nav') === state.route); });
     $$('#bottomNav [data-nav]').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-nav') === state.route); });
-    var moreActive = ['customers', 'reports', 'settings'].indexOf(state.route) >= 0;
+    var moreActive = !$('#bottomNav [data-nav="' + state.route + '"]');
     var bm = $('#bnMore'); if (bm) bm.classList.toggle('active', moreActive);
-    var meta = PAGE_META[state.route] || PAGE_META.dashboard;
+    var meta = PAGE_META[state.route] || PAGE_META.pos;
     var pt = $('#pageTitle'); if (pt) pt.textContent = meta.title;
-    var pe = $('#pageEyebrow'); if (pe) pe.textContent = meta.eyebrow + ' · Anfield POS';
+    var pe = $('#pageEyebrow'); if (pe) pe.textContent = meta.eyebrow + ' · ' + (state.data.settings.appName || 'Anfield POS');
     document.title = meta.title + ' — Anfield POS (تجربة تفاعلية)';
     var sn = $('#sideStoreName'); if (sn) sn.textContent = state.data.settings.storeName;
     var sa = $('#storeAvatar'); if (sa) sa.textContent = (state.data.settings.storeName || 'م').trim().charAt(0);
     updateNavBadges();
+    refreshShiftUI();
   }
   function openSidebar() {
     document.body.classList.add('side-open');
@@ -1356,6 +2321,7 @@
   function render() {
     var view = $('#view');
     if (!view) return;
+    if (!canAccess(state.route)) state.route = defaultRouteForRole(auth.user ? auth.user.role : 'manager');
     var html = '';
     switch (state.route) {
       case 'pos': html = viewPos(); break;
@@ -1375,14 +2341,16 @@
     refreshInstallUI();
   }
   function routeFromLocation() {
-    var q = '';
-    try { q = new URLSearchParams(location.search).get('route') || ''; } catch (e) {}
-    var h = (location.hash || '').replace(/^#\/?/, '');
-    var r = h || q || 'dashboard';
-    return ROUTES.indexOf(r) >= 0 ? r : 'dashboard';
+    var r = parseLocationRoute();
+    if (r && canAccess(r)) return r;
+    return defaultRouteForRole(auth.user ? auth.user.role : 'manager');
   }
   function go(route) {
-    if (ROUTES.indexOf(route) < 0) route = 'dashboard';
+    if (ROUTES.indexOf(route) < 0) route = defaultRouteForRole(auth.user ? auth.user.role : 'manager');
+    if (!canAccess(route)) {
+      toast('هذه الشاشة غير متاحة لدور ' + roleLabel(auth.user ? auth.user.role : 'cashier'), 'warn');
+      route = defaultRouteForRole(auth.user ? auth.user.role : 'cashier');
+    }
     closeSidebar(); closeMore(); closeCart();
     if (state.route !== route) {
       state.route = route;
@@ -1407,6 +2375,9 @@
           dt.textContent = fmtDate(d.getTime());
         }
       }
+      var lt = $('#loginTime'), ld = $('#loginDate');
+      if (lt) lt.textContent = fmtArabicTime(d);
+      if (ld) ld.textContent = fmtArabicDate(d);
     }
     tick();
     setInterval(tick, 1000);
@@ -1449,14 +2420,115 @@
     state.data.settings.storeName = name;
     state.data.settings.storeSub = sub;
     state.data.settings.currency = currency;
+    if ($('#setAppName')) state.data.settings.appName = $('#setAppName').value.trim() || 'Anfield POS';
+    if ($('#setPhone')) state.data.settings.phone = $('#setPhone').value.trim();
+    if ($('#setAddress')) state.data.settings.address = $('#setAddress').value.trim();
     save(); render(); toast('تم حفظ بيانات المنشأة', 'ok');
+  }
+  function openUserForm(id) {
+    var u = id ? userById(id) : null;
+    var isEdit = !!u;
+    var v = u || { name: '', role: 'cashier', pin: '' };
+    var roles = [['cashier', 'كاشير'], ['storekeeper', 'أمين مخزن'], ['manager', 'المدير']];
+    var body = '<div class="modal-body"><div class="form-grid">' +
+      '<div class="field full"><label for="ufName">اسم المستخدم *</label><input id="ufName" type="text" maxlength="40" placeholder="مثال: أحمد" value="' + esc(v.name) + '" data-autofocus></div>' +
+      '<div class="field full"><label for="ufRole">الدور والصلاحيات</label><select id="ufRole">' + roles.map(function (r) { return '<option value="' + r[0] + '"' + (v.role === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field full"><label for="ufPin">رمز PIN (4 إلى 8 أرقام) *</label><input id="ufPin" type="text" inputmode="numeric" maxlength="8" placeholder="••••" value="' + esc(v.pin) + '"></div>' +
+      '</div><div class="form-error" id="formError" role="alert"></div></div>';
+    var foot = '<button class="btn btn-ghost btn-sm" type="button" data-action="close-modal">إلغاء</button>' +
+      '<button class="btn btn-gold btn-sm" type="button" data-action="save-user" data-id="' + esc(isEdit ? u.id : '') + '">' + ic('check') + ' ' + (isEdit ? 'حفظ التعديلات' : 'إضافة المستخدم') + '</button>';
+    openModal(modalShell({ title: isEdit ? 'تعديل المستخدم' : 'إضافة مستخدم جديد', subtitle: 'يظهر المستخدم في شاشة الدخول برمز PIN الخاص به', body: body, foot: foot, cls: 'modal-sm' }));
+  }
+  function saveUser(id) {
+    function val(fid) { var el = document.getElementById(fid); return el ? el.value : ''; }
+    var name = val('ufName').trim();
+    var role = val('ufRole');
+    var pin = val('ufPin').trim();
+    var err = document.getElementById('formError');
+    function fail(msg) { if (err) { err.textContent = msg; err.classList.add('show'); } toast(msg, 'warn'); }
+    if (!name) { fail('اسم المستخدم مطلوب'); return; }
+    if (['cashier', 'storekeeper', 'manager'].indexOf(role) < 0) role = 'cashier';
+    if (!/^\d{4,8}$/.test(pin)) { fail('رمز PIN يجب أن يتكون من 4 إلى 8 أرقام'); return; }
+    var existing = id ? userById(id) : null;
+    if (existing) {
+      var wasManager = existing.role === 'manager';
+      if (wasManager && role !== 'manager') {
+        var otherManagers = (state.data.users || []).filter(function (x) { return x.role === 'manager' && x.id !== existing.id; });
+        if (!otherManagers.length) { fail('يجب أن يبقى مستخدم واحد على الأقل بدور المدير'); return; }
+      }
+      existing.name = name; existing.role = role; existing.pin = pin;
+    } else {
+      state.data.users.push({ id: uid('usr'), name: name, role: role, pin: pin });
+    }
+    if (auth.user && auth.user.id === id) {
+      auth.user = userById(id);
+      if (!canAccess(state.route)) state.route = defaultRouteForRole(auth.user.role);
+      buildNav();
+      try { history.replaceState({ route: state.route }, '', '#/' + state.route); } catch (e) {}
+    }
+    save(); closeModal(); render(); toast(existing ? 'تم تحديث بيانات المستخدم' : 'تمت إضافة المستخدم', 'ok');
+  }
+  function deleteUser(id) {
+    var u = userById(id);
+    if (!u) return;
+    if (auth.user && auth.user.id === id) { toast('لا يمكنك حذف المستخدم الحالي — سجّل الدخول بمستخدم آخر أولاً', 'warn'); return; }
+    if (u.role === 'manager') {
+      var others = (state.data.users || []).filter(function (x) { return x.role === 'manager' && x.id !== id; });
+      if (!others.length) { toast('يجب أن يبقى مستخدم واحد على الأقل بدور المدير', 'warn'); return; }
+    }
+    confirmModal({ title: 'حذف المستخدم «' + u.name + '»؟', text: 'لن يتمكن هذا المستخدم من تسجيل الدخول بعد الحذف. الفواتير والورديات السابقة المرتبطة به لن تتأثر.', action: 'confirm-delete-user', id: id, btn: 'نعم، حذف المستخدم', danger: true });
   }
   function resetDemoData() {
     state.data = createSeed();
     state.cart = { items: [], customerId: '', discountType: 'percent', discountValue: '', payMethod: 'cash', cashReceived: '', notes: '' };
     state.posQuery = ''; state.posCategory = 'all'; state.invQuery = ''; state.invCategory = 'all';
     state.invoicesQuery = ''; state.invoicesFilter = 'all'; state.reportRange = '7d';
-    save(); applyAppearance(); closeModal(); render(); toast('تمت إعادة تعيين البيانات التجريبية', 'ok');
+    auth.user = null; auth.welcome = null; writeTabUser(''); writeSessionMeta({});
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    save(); applyAppearance(); closeModal();
+    auth.login = null;
+    auth.setup = { step: 0, form: freshSetupForm(), error: '' };
+    auth.phase = 'setup';
+    renderAuth();
+    toast('تمت إعادة التعيين — أكمل الإعداد الأولي من جديد', 'ok');
+  }
+  function updateShiftPreview(targetId) {
+    if (targetId !== 'qoOpening') return;
+    var inp = $('#' + targetId); var p = $('#qoPreview');
+    if (!inp || !p) return;
+    var parsed = parseOpeningCash(inp.value);
+    p.textContent = (parsed.ok ? fmtNum(parsed.value) : '—') + ' ' + cur();
+  }
+  function moveLoginUser(step) {
+    var users = state.data.users || [];
+    if (!users.length || !auth.login) return;
+    var curIdx = -1;
+    for (var i = 0; i < users.length; i++) if (users[i].id === auth.login.userId) curIdx = i;
+    var next = (Math.max(0, curIdx) + step + users.length) % users.length;
+    auth.login.userId = users[next].id;
+    auth.login.pin = ''; auth.login.error = '';
+    renderAuth();
+  }
+  function closeUserMenu() {
+    var wrap = $('#userMenuWrap');
+    if (wrap) wrap.classList.remove('open');
+    var btn = $('#userBtn'); if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function welcomeOpenShift() {
+    if (auth.phase !== 'welcome') return;
+    clearTimeout(auth.welcomeTimer); auth.welcomeTimer = null;
+    auth.welcome = null; auth.phase = 'app';
+    renderAuth(); enterShell(); openQuickShift();
+  }
+  function syncLoginPresetUI() {
+    if (!auth.login) return;
+    var parsed = parseOpeningCash(auth.login.openingCash);
+    $$('.login-opening-preset').forEach(function (b) {
+      var amt = Number(b.getAttribute('data-amount'));
+      var sel = parsed.ok && parsed.value === amt;
+      b.classList.toggle('is-selected', sel);
+      b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+    });
   }
 
   // ---------------------------------------------------------------- events
@@ -1564,6 +2636,84 @@
         confirmModal({ title: 'إعادة تعيين البيانات التجريبية؟', text: 'سيتم حذف جميع التعديلات والفواتير والأصناف والعملاء الحاليين واستبدالها بالبيانات التجريبية الأصلية. يُنصح بتنزيل نسخة احتياطية أولاً.', action: 'confirm-reset', btn: 'نعم، إعادة التعيين', danger: true });
         break;
       case 'confirm-reset': resetDemoData(); break;
+      // ---- session / auth
+      case 'logout': closeUserMenu(); logout(); break;
+      case 'toggle-user-menu':
+        var uw = $('#userMenuWrap');
+        if (uw) { var op = !uw.classList.contains('open'); uw.classList.toggle('open', op); t.setAttribute('aria-expanded', op ? 'true' : 'false'); }
+        break;
+      case 'open-settings': closeUserMenu(); go('settings'); break;
+      case 'open-shift-manage': closeUserMenu(); openShiftManage(); break;
+      case 'shift-chip': closeUserMenu(); openShiftManage(); break;
+      case 'qo-confirm': quickOpenShift(); break;
+      case 'shift-preset':
+        var targetId = t.getAttribute('data-target') || 'qoOpening';
+        var tInp = document.getElementById(targetId);
+        if (tInp) { tInp.value = t.getAttribute('data-amount') || '0'; tInp.focus(); updateShiftPreview(targetId); }
+        break;
+      case 'sm-fill':
+        var smInp = $('#smActual');
+        if (smInp) { smInp.value = t.getAttribute('data-amount') || '0'; smInp.focus(); var smErr = $('#smError'); if (smErr) smErr.classList.remove('show'); }
+        break;
+      case 'sm-close-shift': requestCloseShift(); break;
+      case 'sm-close-confirm': confirmCloseShift(); break;
+      case 'shift-to-pos': closeModal(); go('pos'); break;
+      case 'setup-next': setupNext(); break;
+      case 'setup-back': setupBack(); break;
+      case 'setup-finish': finishSetup(); break;
+      case 'setup-template':
+        if (auth.setup) { auth.setup.form.template = t.getAttribute('data-value') || 'retail'; auth.setup.error = ''; renderAuth(); }
+        break;
+      case 'setup-demo':
+        if (auth.setup) { auth.setup.form.demoData = t.getAttribute('data-value') === '1'; auth.setup.error = ''; renderAuth(); }
+        break;
+      case 'login-user':
+        if (auth.login) { auth.login.userId = id; auth.login.pin = ''; auth.login.error = ''; renderAuth(); }
+        break;
+      case 'pin-digit':
+        if (auth.login) {
+          var dgt = t.getAttribute('data-digit') || '';
+          if (dgt && auth.login.pin.length < 8) auth.login.pin += dgt;
+          auth.login.error = ''; renderAuth();
+        }
+        break;
+      case 'pin-back':
+        if (auth.login) { auth.login.pin = auth.login.pin.slice(0, -1); auth.login.error = ''; renderAuth(); }
+        break;
+      case 'login-preset':
+        if (auth.login) { auth.login.openingCash = t.getAttribute('data-amount') || '0'; auth.login.error = ''; renderAuth(); }
+        break;
+      case 'login-submit': doLogin(); break;
+      case 'welcome-enter': dismissWelcome(); break;
+      case 'welcome-open-shift': welcomeOpenShift(); break;
+      case 'welcome-voice':
+        state.data.settings.welcomeVoice = !state.data.settings.welcomeVoice;
+        save();
+        speakWelcome(auth.welcome ? auth.welcome.message : '', !!state.data.settings.welcomeVoice);
+        if (auth.phase === 'welcome' && auth.welcome) renderAuth();
+        break;
+      // ---- parked invoices
+      case 'park-cart': parkCart(); break;
+      case 'open-parked': openParkedList(); break;
+      case 'restore-parked':
+        if (state.cart.items.length) {
+          confirmModal({ title: 'استرجاع الفاتورة المعلّقة؟', text: 'سيتم استبدال محتويات السلة الحالية بالفاتورة المعلّقة. الأصناف الموجودة حالياً في السلة لن تُحفظ.', action: 'confirm-restore-parked', id: id, btn: 'نعم، استرجاع الفاتورة' });
+        } else doRestoreParked(id);
+        break;
+      case 'confirm-restore-parked': doRestoreParked(id); break;
+      case 'delete-parked':
+        state.data.parked = (state.data.parked || []).filter(function (x) { return x.id !== id; });
+        save(); openParkedList(); toast('تم حذف الفاتورة المعلّقة', 'ok');
+        break;
+      // ---- users
+      case 'new-user': openUserForm(''); break;
+      case 'edit-user': openUserForm(id); break;
+      case 'save-user': saveUser(id || null); break;
+      case 'delete-user': deleteUser(id); break;
+      case 'confirm-delete-user':
+        state.data.users = (state.data.users || []).filter(function (x) { return x.id !== id; });
+        save(); closeModal(); render(); toast('تم حذف المستخدم', 'ok');
+        break;
       default: break;
     }
   }
@@ -1572,15 +2722,38 @@
     document.addEventListener('click', function (e) {
       var t = e.target.closest ? e.target.closest('[data-action]') : null;
       if (t) { handleAction(t); return; }
+      if (auth.phase === 'welcome' && e.target && e.target.classList && e.target.classList.contains('welcome-overlay')) { dismissWelcome(); return; }
       var r = e.target.closest ? e.target.closest('[data-route]') : null;
       if (r) { go(r.getAttribute('data-route')); return; }
       if (e.target && e.target.getAttribute && e.target.getAttribute('data-modal-backdrop')) closeModal();
+      if (!(e.target.closest && e.target.closest('#userMenuWrap'))) closeUserMenu();
       var link = e.target.closest ? e.target.closest('a[href^="#"]') : null;
       if (link) e.preventDefault();
     });
+    function handleSetupInput(el) {
+      if (!auth.setup || !el.getAttribute) return;
+      var f = el.getAttribute('data-setup-field');
+      if (!f) return;
+      auth.setup.form[f] = el.type === 'checkbox' ? !!el.checked : el.value;
+      if (f === 'taxEnabled') {
+        var rate = document.getElementById('su_taxRate');
+        if (rate) { var wrap = rate.closest('.field'); if (wrap) wrap.classList.toggle('setup-dim', !el.checked); }
+      }
+    }
+    function handleLoginInput(el) {
+      if (!auth.login || !el.getAttribute) return;
+      if (el.getAttribute('data-login-field') === 'openingCash') {
+        auth.login.openingCash = el.value;
+        if (auth.login.error) { auth.login.error = ''; var le = $('#loginError'); if (le) { le.textContent = ''; le.classList.add('hidden'); } }
+        syncLoginPresetUI();
+      }
+    }
     document.addEventListener('input', function (e) {
       var el = e.target;
       if (!el || !el.id && !el.getAttribute) return;
+      if (el.getAttribute && el.getAttribute('data-setup-field')) { handleSetupInput(el); return; }
+      if (el.getAttribute && el.getAttribute('data-login-field')) { handleLoginInput(el); return; }
+      if (el.getAttribute && el.getAttribute('data-shift-preview')) { updateShiftPreview(el.id); return; }
       if (el.id === 'posSearch') {
         state.posQuery = el.value;
         var w = $('#posSearchWrap'); if (w) w.classList.toggle('has-value', !!el.value);
@@ -1598,6 +2771,7 @@
     document.addEventListener('change', function (e) {
       var el = e.target;
       if (!el || !el.id && !el.getAttribute) return;
+      if (el.getAttribute && el.getAttribute('data-setup-field')) { handleSetupInput(el); return; }
       if (el.id === 'invCategory') { state.invCategory = el.value; renderInventoryTable(); }
       else if (el.getAttribute && el.getAttribute('data-cart-field')) {
         var f = el.getAttribute('data-cart-field');
@@ -1609,6 +2783,36 @@
       }
     });
     document.addEventListener('keydown', function (e) {
+      if (auth.phase === 'login' && auth.login) {
+        var tag = (e.target && e.target.tagName || '').toUpperCase();
+        var inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        if (inField) {
+          if (e.key === 'Enter') { e.preventDefault(); try { e.target.blur(); } catch (err) {} doLogin(); }
+          else if (e.key === 'Escape') { try { e.target.blur(); } catch (err2) {} auth.login.pin = ''; auth.login.error = ''; renderAuth(); }
+          return;
+        }
+        if ((tag === 'BUTTON' || tag === 'A') && (e.key === 'Enter' || e.key === ' ')) return;
+        if (/^[0-9]$/.test(e.key)) { e.preventDefault(); if (auth.login.pin.length < 8) auth.login.pin += e.key; auth.login.error = ''; renderAuth(); return; }
+        if (e.key === 'Backspace') { e.preventDefault(); auth.login.pin = auth.login.pin.slice(0, -1); auth.login.error = ''; renderAuth(); return; }
+        if (e.key === 'Escape') { auth.login.pin = ''; auth.login.error = ''; renderAuth(); return; }
+        if (e.key === 'Enter') { e.preventDefault(); doLogin(); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); moveLoginUser(1); return; }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); moveLoginUser(-1); return; }
+        return;
+      }
+      if (auth.phase === 'welcome') {
+        if (e.key === 'Enter' || e.key === 'Escape') {
+          var wtag = (e.target && e.target.tagName || '').toUpperCase();
+          if (wtag === 'BUTTON' && e.key === 'Enter') return;
+          e.preventDefault(); dismissWelcome();
+        }
+        return;
+      }
+      if (auth.phase === 'setup') {
+        if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); setupNext(); }
+        return;
+      }
+      if (auth.phase !== 'app') return;
       if (e.key === 'Escape') {
         var mr = $('#modalRoot');
         if (mr && mr.innerHTML) { closeModal(); return; }
@@ -1652,14 +2856,14 @@
     state.data = loadData();
     applyAppearance();
     buildNav();
-    state.route = routeFromLocation();
-    try { history.replaceState({ route: state.route }, '', '#/' + state.route); } catch (e) {}
+    state.route = parseLocationRoute() || defaultRouteForRole('manager');
+    if (ROUTES.indexOf(state.route) < 0) state.route = 'pos';
     bindEvents();
-    render();
     save();
     startClock();
     updateNet();
     registerSW();
+    bootFlow();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
